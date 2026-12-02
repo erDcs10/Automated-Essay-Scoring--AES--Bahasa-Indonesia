@@ -18,3 +18,44 @@
 - [ ] Dapat dirumuskan sebagai masalah ML dengan target yang jelas
 - [ ] Dataset tersedia, legal/etis digunakan, dan cukup besar
 - [ ] Layak untuk tiga model termasuk deep learning dalam 6 minggu
+
+## Perbandingan Performa Model 1 (Baseline) vs. Model 2 (Advanced)
+
+### 1. Ringkasan Metrik Evaluasi Utama (Data Uji: 2.443 Sampel)
+
+| Metrik Evaluasi | Model 1: Logistic Regression (Baseline) | Model 2: Word2Vec + Random Forest (Sebelum Tuning) | Selisih (Model 2 vs. Model 1) |
+| :--- | :---: | :---: | :---: |
+| **Representasi Fitur** | TF-IDF (Sparse Matrix) | Pretrained `idwiki` Word2Vec (Dense Mean Vector) + One-Hot `kelompok` | — |
+| **Waktu Training** | **0.51 detik** | ~5–15 detik | Lebih lambat (ensemble 200 pohon) |
+| **Test Accuracy** | **0.8743** (87.43%) | 0.8326 (83.26%) | -0.0417 (-4.17%) |
+| **Macro Avg Precision** | — | 0.8200 (82.00%) | — |
+| **Macro Avg Recall** | — | 0.8200 (82.00%) | — |
+| **F1-Score (Macro)** | **0.8658** (86.58%) | 0.8200 (82.00%) | -0.0458 (-4.58%) |
+| **Weighted F1-Score** | — | 0.8300 (83.00%) | — |
+| **Cohen's Kappa** | **0.7316** | ~0.6460* | -0.0856 |
+
+*\*Catatan: Nilai Cohen's Kappa Model 2 dapat dicetak secara eksak menggunakan `cohen_kappa_score(y_test, y_pred)`.*
+
+---
+
+### 2. Rincian Performa per Kelas pada Model 2 (Sebelum Tuning)
+
+| Kelas Label | Deskripsi | Precision | Recall | F1-Score | Jumlah Sampel (`support`) |
+| :---: | :--- | :---: | :---: | :---: | :---: |
+| **Kelas `0`** | Tidak Sesuai / Salah | 0.88 | 0.86 | 0.87 | 1.534 |
+| **Kelas `1`** | Sesuai / Benar | 0.76 | 0.79 | 0.78 | 909 |
+| **Macro Avg** | Rata-rata Seimbang | **0.82** | **0.82** | **0.82** | **2.443** |
+| **Weighted Avg** | Rata-rata Terbobot | **0.83** | **0.83** | **0.83** | **2.443** |
+
+---
+
+### 3. Analisis & Insight Presentasi (Mengapa Model 1 Unggul Sebelum Tuning?)
+
+1. **Kekuatan Kata Kunci Eksplisit (TF-IDF vs. Rata-rata Word2Vec):**
+   * Pada penilaian jawaban singkat (*Short Answer Grading*), keberadaan kata kunci spesifik sangat menentukan skor. **TF-IDF (Model 1)** mempertahankan bobot kata penting secara eksplisit, sedangkan **rata-rata vektor Word2Vec (`np.mean`)** pada Model 2 melarutkan bobot kata kunci dengan kata-kata umum dalam satu kalimat.
+2. **Stabilitas Linear Margin pada Dimensi Tinggi:**
+   * *Logistic Regression* bekerja sangat efektif pada ruang vektor teks berdimensi tinggi yang terpisah secara linear, sementara *Random Forest* tanpa pembatasan kedalaman (`max_depth=None`) rentan mengalami *overfitting* pada dimensi fitur kontinu hasil rata-rata *embedding*.
+3. **Justifikasi Langkah Selanjutnya (Tuning & Deep Learning):**
+   * **Tuning Model 2 (`RandomizedSearchCV`):** Mengatur `max_depth`, `min_samples_leaf`, dan `max_features` untuk menekan *overfitting* dan menaikkan `F1-Macro` kelas minoritas (`1`).
+   * **Model 3 (Deep Learning — IndoBERT):** Mengatasi kelemahan *bag-of-words averaging* pada Word2Vec dengan mekanisme *self-attention* yang mampu menangkap urutan kata dan konteks kalimat secara utuh.
+

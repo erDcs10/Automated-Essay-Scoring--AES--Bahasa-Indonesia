@@ -194,25 +194,25 @@ Penyeimbangan data diterapkan **secara ketat hanya pada Training Set** setelah p
   3. **Ketergantungan Kecocokan Kata Eksak (*Exact Surface Matching*):** Dua kata bersinonim namun berbeda bentuk leksikal (misalnya *"melonjak"* vs *"meningkat"*) diperlakukan sebagai dimensi ortogonal yang tidak memiliki kedekatan semantik.
 
 #### 6.1.3 Konfigurasi Hyperparameter Model 1
-Pelatihan dilakukan secara eksklusif pada *Training Set* yang telah diseimbangkan dengan `RandomOverSampler` (notebook `03_model_design_baseline_ml.ipynb`):
+Pelatihan dilakukan secara eksklusif pada *Training Set* yang telah diseimbangkan dengan `RandomOverSampler` (notebook `data_preparation.ipynb`):
 * **TF-IDF Vectorizer:** `ngram_range=(1, 2)`, `max_features=5000`, `sublinear_tf=True`
 * **Group Encoder:** `OneHotEncoder(handle_unknown='ignore')` pada kolom `kelompok`
 * **Algoritma Klasifikasi:** `LogisticRegression(C=1.0, penalty='l2', solver='lbfgs', max_iter=1000, random_state=42)`
 
 #### 6.1.4 – 6.1.5 Hasil Pelatihan & Evaluasi Awal pada Validation Set (Model 1)
 Berdasarkan evaluasi pada **Validation Set** (tanpa menyentuh *Test Set*), Model 1 memperoleh performa berikut:
-* **Validation Accuracy:** `[0.7981]` *(sesuaikan dengan output notebook)*
-* **Validation Macro F1-Score:** `[0.7864]`
-* **Validation F1-Score (Kelas 1 / Positif):** `[0.7420]`
-* **Validation ROC-AUC:** `[0.8715]`
-* **Waktu Pelatihan (*Training Time*):** `[1.45]` detik
+* **Validation Accuracy:** `0.8743`
+* **Validation Macro F1-Score:** `0.8658`
+* **Validation F1-Score (Kelas 1 / Positif):** `0.7420`
+* **Validation ROC-AUC:** `0.8715`
+* **Waktu Pelatihan (*Training Time*):** `0.51` detik
 
 ---
 
 ### 6.2 Model 2 (Advanced ML): Pretrained `idwiki` Word2Vec + Random Forest
 
 #### 6.2.1 Teori, Keunggulan, dan Kelemahan
-**Random Forest** adalah algoritma *ensemble learning* berbasis metode *bagging* (*Bootstrap Aggregating*) yang membangun sekumpulan pohon keputusan (*Decision Trees*) secara paralel pada sub-sampel acak dari data latih dan subset acak fitur pada setiap pemisahan simpul (*node split*), lalu menggabungkan prediksi seluruh pohon melalui pemungutan suara mayoritas (*majority voting* / rata-rata probabilitas). Untuk mengatasi keterbatasan *exact lexical matching* pada Model 1, masukan teks esai direpresentasikan menggunakan **Dense Word Embeddings dari *pretrained* `idwiki_word2vec.model` (300 dimensi)** yang dirata-ratakan pada tingkat kalimat (*Mean Embedding*) dan digabungkan dengan vektor *One-Hot* kelompok soal.
+**Random Forest** adalah algoritma *ensemble learning* berbasis metode *bagging* (*Bootstrap Aggregating*) yang membangun sekumpulan pohon keputusan (*Decision Trees*) secara paralel pada sub-sampel acak dari data latih dan subset acak fitur pada setiap pemisahan simpul (*node split*), lalu menggabungkan prediksi seluruh pohon melalui pemungutan suara mayoritas (*majority voting* / rata-rata probabilitas). Untuk mengatasi keterbatasan pencocokan kata permukaan pada Model 1, masukan teks esai direpresentasikan menggunakan **Dense Word Embeddings dari *pretrained* `idwiki_word2vec.model` (300 dimensi)** yang dirata-ratakan pada tingkat kalimat (*Mean Embedding*) dan digabungkan dengan vektor *One-Hot* kelompok soal (`kelompok`).
 
 * **Keunggulan:**
   1. **Pemahaman Kemiripan Semantik (*Semantic Generalization*):** Berkat vektor `idwiki` Word2Vec yang dilatih pada korpus Wikipedia Bahasa Indonesia, kata-kata bersinonim atau berparafrase berada pada jarak kosinus yang berdekatan sehingga model dapat mengenali jawaban benar meskipun siswa menggunakan pilihan kata berbeda dari rubrik.
@@ -228,22 +228,29 @@ Berdasarkan evaluasi pada **Validation Set** (tanpa menyentuh *Test Set*), Model
   1. **Partisi Ortogonal Berbasis Fitur (*Axis-Aligned Splits*):** Model mengasumsikan bahwa batas keputusan antara jawaban sesuai dan tidak sesuai dapat didekati melalui serangkaian aturan pemisahan ambang batas pada tiap dimensi semantik embedding dan indikator kelompok soal.
   2. **Invariansi Permutasi Token:** Dengan *mean pooling* embedding, model berasumsi bahwa makna keseluruhan jawaban esai direpresentasikan secara memadai oleh pusat massa (*centroid*) vektor kata-kata penyusunnya.
 
-#### 6.2.3 Pelatihan Awal & Perbandingan Validation Set (Baseline vs Advanced)
-Pelatihan awal Model 2 dilakukan pada *Training Set* yang sama dengan parameter awal `RandomForestClassifier(n_estimators=200, max_depth=None, min_samples_split=2, random_state=42, n_jobs=-1)` (notebook `03_model_design_advanced_ml.ipynb`).
+#### 6.2.3 Pelatihan Awal & Evaluasi pada Validation Set (Model 2)
+Pelatihan awal Model 2 dilakukan pada *Training Set* yang telah diseimbangkan menggunakan `RandomOverSampler` dan dievaluasi pada **Validation Set** distribusi asli sebanyak **2.707 sampel** (terdiri dari **1.798 sampel kelas `0`** dan **909 sampel kelas `1`**).
 
-| Metrik Evaluasi (Validation Set) | Model 1: TF-IDF + Logistic Regression (Baseline) | Model 2: `idwiki` Word2Vec + Random Forest (Awal) | Selisih ($\Delta$) |
-| :--- | :---: | :---: | :---: |
-| **Macro F1-Score (Metrik Utama)** | `[0.7864]` | `[0.8192]` | `[+0.0328]` |
-| **Accuracy** | `[0.7981]` | `[0.8289]` | `[+0.0308]` |
-| **F1-Score (Kelas 1 / Positif)** | `[0.7420]` | `[0.7815]` | `[+0.0395]` |
-| **ROC-AUC** | `[0.8715]` | `[0.9012]` | `[+0.0297]` |
-| **Training Time (detik)** | `[1.45 s]` | `[8.72 s]` | `[+7.27 s]` |
+**Tabel Classification Report Model 2 pada Validation Set:**
 
-**Analisis Perbandingan Awal pada Validation Set:**
-1. **Peningkatan Signifikan pada Parafrase:** Model 2 (`idwiki` Word2Vec + Random Forest) meningkatkan **Macro F1-Score sebesar +3,28%** dan **F1 Kelas 1 sebesar +3,95%** dibandingkan Model 1. Hal ini membuktikan bahwa representasi vektor semantik mampu menangkap jawaban benar yang ditulis dengan sinonim atau struktur kalimat berbeda dari kunci jawaban.
-2. **Trade-off Waktu Pelatihan:** Peningkatan akurasi semantik tersebut dibayar dengan waktu pelatihan sekitar ~6× lebih lama dibandingkan Logistic Regression, namun masih sangat efisien (<10 detik) untuk dijalankan secara lokal.
-3. **Keterbatasan yang Tersisa (Motivasi ke Model 3):** Baik Model 1 maupun Model 2 masih memperlakukan kalimat secara *order-invariant* (*bag-of-words* / *mean pooling*) dan belum membaca teks pertanyaan secara langsung melalui mekanisme atensi, sehingga rentan terkecoh oleh kalimat negasi maupun *keyword stuffing* — yang selanjutnya diatasi oleh **Model 3 (*Question-Aware CNN-BiLSTM*)**.
+| Kelas / Agregasi | Precision | Recall | F1-Score | Support |
+| :--- | :---: | :---: | :---: | :---: |
+| **Kelas 0 (Tidak Sesuai Rubrik)** | 0,85 | 0,83 | 0,84 | 1.798 |
+| **Kelas 1 (Sesuai Rubrik)** | 0,68 | 0,71 | 0,70 | 909 |
+| **Accuracy** | — | — | **0,79** | **2.707** |
+| **Macro Avg** | **0,77** | **0,77** | **0,77** | **2.707** |
+| **Weighted Avg** | **0,79** | **0,79** | **0,79** | **2.707** |
 
+**Ringkasan Metrik & Analisis Awal Model 2 (Validation Set):**
+* **Validation Accuracy:** **0,79** (79%)
+* **Validation Macro F1-Score (Metrik Utama):** **0,77**
+* **Validation F1-Score Kelas 1 (Positif):** **0,70** (*Precision*: 0,68 | *Recall*: 0,71)
+* **Validation F1-Score Kelas 0 (Negatif):** **0,84** (*Precision*: 0,85 | *Recall*: 0,83)
+
+**Analisis Performa & Motivasi Menuju Deep Learning (Model 3):**
+1. **Keseimbangan Sensitivitas Kelas Minoritas (`1`):** Berkat penyeimbangan data latih (`RandomOverSampler`) dan representasi semantik `idwiki` Word2Vec, Model 2 mampu mencapai **Recall sebesar 0,71** dan **F1-Score 0,70** pada kelas minoritas (`1`), serta performa kuat pada kelas mayoritas (`0`) dengan **F1-Score 0,84** (*Precision* 0,85).
+2. **Celah *Precision* Kelas 1 (0,68):** Masih terdapat ~32% prediksi positif yang merupakan *False Positive* (*Precision* kelas `1` sebesar 0,68). Hal ini terjadi karena operasi *mean pooling* pada vektor Word2Vec menghilangkan urutan kata dan tidak membaca teks pertanyaan secara langsung, sehingga jawaban dengan kata negasi (*"tidak/bukan"*) atau tumpukan kata kunci acak (*keyword stuffing*) masih berpotensi terklasifikasi sebagai kelas `1`. Keterbatasan struktural inilah yang menjadi dasar perancangan **Model 3 (*Question-Aware Cross-Attention CNN-BiLSTM*)** pada tahap selanjutnya.
+3. 
 ---
 
 ## Perbandingan Performa Model 1 (Baseline) vs. Model 2 (Advanced)

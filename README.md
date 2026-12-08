@@ -56,6 +56,124 @@ Proyek ini berkontribusi langsung terhadap **SDG 4: Quality Education (Pendidika
 
 ---
 
+## BAB 3. PERUMUSAN MASALAH PEMBELAJARAN ([L] LEARNING PROBLEM)
+
+### 3.1 Karakteristik Dataset
+Eksperimen menggunakan dataset **UKARA Enhanced** (`dataset.csv`) yang terdiri dari **12.215 sampel jawaban esai** berbahasa Indonesia pada berbagai kelompok soal (`kelompok`), dengan atribut:
+* `kelompok`: Kode identitas butir/kelompok soal.
+* `teks`: Teks jawaban esai yang ditulis oleh siswa.
+* `label`: Label biner kelayakan jawaban (`1` = Memenuhi kriteria rubrik, `0` = Tidak memenuhi kriteria rubrik).
+
+### 3.2 Tabel Perumusan Learning Problem (Target – Objective – Data)
+
+| Komponen | Spesifikasi Teknis |
+| :--- | :--- |
+| **Target ($y$)** | Variabel kategorikal biner $y \in \{0, 1\}$, di mana kelas `1` merepresentasikan jawaban esai yang sesuai dengan kunci/rubrik pertanyaan, dan kelas `0` merepresentasikan jawaban yang tidak sesuai, melenceng, atau memiliki kontradiksi makna. |
+| **Objective** | Meminimalkan fungsi kerugian klasifikasi biner (*Binary Cross-Entropy Loss* dengan pembobotan kelas seimbang) serta memaksimalkan **Macro F1-Score** dan **ROC-AUC** pada data uji (*unseen test set*) agar model memiliki keseimbangan sensitivitas (*recall*) dan ketepatan (*precision*) di seluruh kelompok soal. |
+| **Data ($X$)** | 12.215 pasangan teks jawaban esai siswa (`teks`) dan konteks identitas/pertanyaan kelompok soal (`kelompok`), ditransformasikan menjadi representasi vektor berbobot TF-IDF (untuk Baseline), rata-rata embedding `idwiki` Word2Vec 300-dimensi (untuk Advanced ML), dan urutan indeks token terpadu soal-jawaban (untuk Deep Learning). |
+
+### 3.3 Rencana Tiga Tingkatan Model dan Justifikasi Awal
+
+| Tingkatan Model | Arsitektur / Algoritma | Alasan Pemilihan Awal (*Initial Inductive Bias*) |
+| :--- | :--- | :--- |
+| **1. Model Baseline** | **TF-IDF (Unigram–Bigram) + Logistic Regression** | Cepat dilatih, deterministik, dan efektif menangkap kemunculan kata kunci eksplisit (*exact lexical matching*) sebagai tolok ukur dasar (*benchmark*) performa. |
+| **2. Model Advanced ML** | **Pretrained `idwiki` Word2Vec + Random Forest (Tuned)** | Representasi *dense word embedding* memungkinkan model mengenali kemiripan semantik dan sinonim kata meskipun siswa menggunakan parafrase yang tidak persis sama dengan kunci jawaban, dipadukan dengan ensemble pohon keputusan non-linear. |
+| **3. Model Deep Learning** | **Question-Aware Cross-Attention CNN-BiLSTM** | Menggabungkan ekstraksi frasa lokal multi-skala (1D-CNN bigram & trigram untuk menangkap kombinasi seperti *"tidak mencair"*), pemodelan urutan dua arah (BiLSTM), serta *Cross-Attention* antara vektor pertanyaan dan jawaban agar model memahami konteks soal dan tidak mudah dikecoh oleh *keyword stuffing*. |
+
+---
+
+## BAB 4. DATA UNDERSTANDING
+
+### 4.1 Informasi Umum Dataset
+Dataset yang digunakan dalam proyek ini adalah **UKARA Enhanced (*Indonesian Automated Essay Scoring Dataset*)** yang diperoleh dari repositori terbuka Kaggle (`realdeo/ukara-enhanced`). Dataset ini menghimpun jawaban esai singkat siswa berbahasa Indonesia untuk berbagai butir soal yang telah dinilai kelayakannya oleh penilai ahli.
+
+| Atribut Metadata | Keterangan |
+| :--- | :--- |
+| **Nama Dataset** | UKARA Enhanced (*Indonesian Automated Essay Scoring Dataset*) |
+| **Sumber / URL** | Kaggle — `https://www.kaggle.com/datasets/realdeo/ukara-enhanced` |
+| **Format File Utama** | `dataset.csv` (UTF-8 Comma-Separated Values), didukung artefak `idwiki_word2vec.model` dan `stopword_list.txt` |
+| **Dimensi Dataset** | **12.215 baris** (instans jawaban esai) × **3 kolom** (fitur dan target) |
+| **Ukuran Penyimpanan** | ~1,4 MB (`dataset.csv`) |
+| **Sifat Data** | Data Teks Tidak Terstruktur (*Unstructured Text*) dengan pengelompokan soal (*Multi-Group*) dan label klasifikasi biner |
+
+### 4.2 Deskripsi Fitur dan Target
+
+| Nama Kolom | Tipe Data | Peran | Deskripsi & Karakteristik Nilai |
+| :--- | :--- | :--- | :--- |
+| `kelompok` | Kategorikal (`object` / `string`) | Fitur Konteks | Kode identitas kelompok/butir soal (misalnya `1`, `2`, `3`, `A`, `B`, `11`). Menentukan rubrik serta konteks pertanyaan yang sedang dijawab oleh siswa. |
+| `teks` | Teks (`object` / `string`) | Fitur Utama | Teks mentah jawaban esai yang ditulis oleh siswa dalam Bahasa Indonesia dengan variasi panjang kalimat, ejaan baku maupun tidak baku, dan tanda baca. |
+| `label` | Numerik Biner (`int64` / `float64`) | Target ($y$) | Label kelayakan jawaban berdasarkan rubrik: `1` = Jawaban Sesuai / Memenuhi Kriteria Rubrik; `0` = Jawaban Tidak Sesuai / Salah Konsep. *(Catatan: Sebagian baris merupakan data uji kompetisi tanpa label/`NaN` yang dipisahkan sebelum pemodelan supervised)*. |
+
+### 4.3 Analisis Kondisi dan Kualitas Data
+Pemeriksaan menyeluruh dilakukan terhadap integritas dataset sebelum tahap pemrosesan:
+1. **Missing Values:** Ditemukan baris dengan nilai `label` kosong (`NaN`, yaitu subset *unlabeled test* bawaan paket UKARA) serta beberapa baris dengan `teks` kosong. Seluruh baris tanpa `label` atau `teks` valid dikeluarkan dari dataset *supervised*, menyisakan **9.738 sampel berlabel valid** (kelas `0` sebanyak **6.104** dan kelas `1` sebanyak **3.634**).
+2. **Data Duplikat:** Teridentifikasi sejumlah pasangan `(kelompok, teks, label)` yang identik persis (misalnya jawaban singkat umum seperti *"tidak tahu"* atau definisi pendek yang identik antar-siswa). Duplikat persis pada pasangan `(kelompok, teks)` dihapus pada tahap *cleaning* agar tidak terjadi kebocoran informasi (*data leakage*) apabila jawaban identik terpecah ke dalam *train* dan *test set*.
+3. **Outlier Panjang Teks:** Sebagian besar jawaban memiliki panjang antara **3 hingga 45 kata**, namun terdapat *outlier* ekstrem berupa jawaban kosong/1 karakter hingga paragraf panjang (>100 kata). Pada jalur *Deep Learning*, panjang sekuens distandarkan menggunakan *percentile-based sequence padding* (`MAX_LEN = 60` token) agar *outlier* panjang tidak membebani memori GPU.
+4. **Ketidakseimbangan Kelas (*Class Imbalance*):** Dari **9.738 sampel berlabel**, distribusi kelas bersifat tidak seimbang secara moderat:
+   * **Kelas `0` (Tidak Sesuai):** 6.104 sampel (**62,68%**)
+   * **Kelas `1` (Sesuai Rubrik):** 3.634 sampel (**37,32%**)
+   * *Implikasi:* Rasio ~1,68 : 1 ini menuntut penggunaan strategi *stratified splitting*, *oversampling* khusus pada data latih, serta pemilihan metrik **Macro F1-Score** dibandingkan *Accuracy* mentah.
+5. **Noise Linguistik:** Data mengandung variasi huruf kapital, angka, tanda baca berlebih, singkatan informal siswa (contoh: *"krn"*, *"yg"*, *"tdk"*, *"hrga"*, *"brg"*), serta *typo* ringan.
+
+### 4.4 Exploratory Data Analysis (EDA) & Visualisasi Utama
+Berdasarkan eksplorasi data pada notebook `01_learning_problem_eda.ipynb`, diperoleh tiga temuan utama:
+
+1. **Visualisasi 1 — Distribusi Label Target (`label = 0` vs `label = 1`):**
+   * *Temuan & Insight:* Grafik batang menunjukkan proporsi kelas `0` (62,68%) lebih dominan dibandingkan kelas `1` (37,32%). Ketidakseimbangan ini terjadi karena dalam ujian esai nyata, variasi jawaban salah atau kurang tepat lebih banyak dibandingkan jawaban yang sepenuhnya memenuhi rubrik. Oleh karena itu, pembagian data wajib menggunakan **Stratified Split** agar proporsi kelas di *train*, *validation*, dan *test set* tetap konsisten.
+2. **Visualisasi 2 — Distribusi Jumlah Jawaban dan Rasio Kelulusan per Kelompok Soal (`kelompok`):**
+   * *Temuan & Insight:* Tingkat kesulitan tiap kelompok soal bervariasi signifikan; beberapa kelompok soal memiliki rasio kelulusan (`label = 1`) di atas 50%, sementara soal penalaran kompleks berada di bawah 30%. Hal ini membuktikan bahwa fitur identitas dan teks pertanyaan **`kelompok`** wajib disertakan ke dalam arsitektur model (*Group One-Hot Encoding* dan *Question-Aware Cross-Attention*) agar model tidak menilai jawaban secara buta konteks.
+3. **Visualisasi 3 — Distribusi Panjang Kata Jawaban Esai per Kelas (Histogram / Boxplot):**
+   * *Temuan & Insight:* Jawaban pada kelas `1` (*Sesuai*) cenderung memiliki distribusi panjang kata yang lebih terpusat pada rentang 8–30 kata dibandingkan kelas `0` yang banyak menumpuk di bawah 5 kata (jawaban singkat seperti *"tidak tahu"* atau *"kurang paham"*). Namun, terdapat pula jawaban panjang pada kelas `0` akibat siswa menyalin ulang soal atau menumpuk kata kunci (*keyword stuffing*), sehingga panjang kalimat saja tidak cukup dan diperlukan pemodelan semantik berurutan.
+
+---
+
+## BAB 5. DATA PREPARATION
+
+### 5.1 Data Cleaning
+Tahapan pembersihan teks dilakukan secara deterministik menggunakan fungsi `clean_and_fix_typos()` sebelum pemodelan:
+1. **Case Folding & Normalisasi Karakter:** Mengubah seluruh teks menjadi huruf kecil (*lowercase*), menghapus karakter non-alfabet/simbol berlebih menggunakan regex (`re.sub(r'[^a-z\s]', ' ', text)`), dan menormalisasi spasi ganda.
+2. **Penyaringan Stopwords Berbasis Pelestarian Logika (`CRITICAL_LOGIC_WORDS`):** Daftar `stopword_list.txt` disaring terlebih dahulu dengan **mengecualikan kata negasi dan kausalitas kritis** (`tidak`, `tak`, `bukan`, `tanpa`, `belum`, `jangan`, `karena`, `sebab`, `akibat`, `sehingga`, `namun`, `tetapi`, `sedangkan`). Langkah ini mencegah pembalikan makna kalimat (misalnya *"tidak mencair"* berubah menjadi *"mencair"*).
+3. **Koreksi Typo Leksikal (*Corpus-Aware Typo Correction*):** Kata di luar kosakata korpus (`OOV`) dicocokkan menggunakan jarak kemiripan karakter (`difflib.get_close_matches` dengan ambang batas kesamaan tinggi) terhadap kosakata `idwiki_word2vec` yang relevan dengan domain soal, sehingga kata salah ketik seperti *"inflsi"* atau *"hrga"* dapat dipulihkan tanpa mengubah makna.
+
+### 5.2 Feature Engineering & Strategi Dual-Path
+Karena ketiga kandidat model memiliki kebutuhan representasi input yang berbeda, pipeline dirancang menggunakan arsitektur **Dual-Path Feature Engineering**:
+
+| Jalur Representasi | Target Model | Rekayasa Fitur yang Dibangun |
+| :--- | :--- | :--- |
+| **Jalur A (Tabular / Dense Vector)** | Model 1 (Baseline) & Model 2 (Advanced ML) | 1. **TF-IDF Matrix (Unigram & Bigram, `max_features=5000`)** digabungkan dengan *One-Hot Encoding* kolom `kelompok` untuk Model 1.<br>2. **Mean Word2Vec Embedding (300 dimensi dari `idwiki_word2vec.model`)** + *One-Hot Encoding* kolom `kelompok` untuk Model 2. |
+| **Jalur B (Sequential & Question-Aware)** | Model 3 (Deep Learning) | 1. **Token Sequence Encoding (`MAX_LEN = 60`)** untuk teks jawaban siswa (`ans_seq`).<br>2. **Question Context Sequence (`q_seq`)** dari teks pertanyaan masing-masing kelompok soal agar model dapat melakukan *Cross-Attention* antara pertanyaan dan jawaban.<br>3. **Group One-Hot Vector** sebagai pengkondisi konteks butir soal. |
+
+### 5.3 Transformasi Data (Encoding, Vectorization & Padding)
+* **Categorical Encoding:** Fitur `kelompok` ditransformasikan menggunakan `OneHotEncoder(handle_unknown='ignore')` yang **di-fit secara eksklusif pada data training** untuk menghindari kebocoran kategori.
+* **Subword/Word Indexing (Model 3):** Membangun kamus indeks token (`word_to_idx`) dengan token khusus `<PAD>` (indeks `0`) dan `<UNK>` (indeks `1`), lalu memetakan bobot vektor dari *pretrained* `idwiki_word2vec.model` ke dalam *Embedding Matrix* PyTorch.
+* **Sequence Padding:** Setiap urutan token jawaban dan pertanyaan dipotong atau ditambahkan `<PAD>` hingga panjang tetap `60` token.
+
+### 5.4 Pembagian Dataset (*Train / Validation / Test Split*)
+Dataset bersih dibagi menjadi tiga partisi terpisah menggunakan **`StratifiedShuffleSplit` / `train_test_split(..., stratify=y, random_state=42)`** dengan rasio **70% Training : 15% Validation : 15% Test**:
+
+| Partisi Data | Proporsi | Estimasi Jumlah Sampel | Fungsi dalam Lifecycle |
+| :--- | :--- | :--- | :--- |
+| **Training Set** | 70% | ~6.816 sampel | Digunakan untuk melatih bobot model, *fitting* TF-IDF/OneHotEncoder, serta *data balancing*. |
+| **Validation Set** | 15% | ~1.461 sampel | Digunakan untuk *hyperparameter tuning*, *early stopping* pada PyTorch, dan penentuan *threshold* optimal. |
+| **Test Set** | 15% | ~1.461 sampel | Dikunci (*hold-out*) dan **hanya dievaluasi satu kali** pada tahap evaluasi akhir (Bab 7). |
+
+### 5.5 Penanganan Ketidakseimbangan Kelas (*Data Balancing*)
+Penyeimbangan data diterapkan **secara ketat hanya pada Training Set** setelah proses *splitting* selesai, sehingga *Validation Set* dan *Test Set* tetap mempertahankan distribusi dunia nyata yang alami:
+1. **Untuk Model 1 & Model 2 (Scikit-Learn):** Menggunakan **`RandomOverSampler(random_state=42)`** pada fitur hasil ekstraksi *training set* sehingga jumlah sampel kelas `1` seimbang dengan kelas `0` tanpa menduplikasi data ke partisi validasi maupun uji.
+2. **Untuk Model 3 (Deep Learning):** Menggunakan kombinasi **pembobotan fungsi kerugian (*Class-Weighted CrossEntropyLoss*)** serta **augmentasi negatif terarah (*Hard-Negative Mining* proporsional)** pada *training set* (mencakup contoh jebakan negasi, *keyword stuffing* acak, dan salin-soal) agar model memiliki batas keputusan yang tajam sekaligus adil terhadap jawaban benar.
+
+### 5.6 Ringkasan Apa–Mengapa–Bagaimana (*Data Preparation Summary*)
+
+| Tahap Preprocessing | Apa yang Dilakukan (*What*) | Mengapa Dilakukan (*Why*) | Bagaimana Implementasinya (*How*) |
+| :--- | :--- | :--- | :--- |
+| **1. Deduplikasi & Filtering** | Menghapus baris tanpa label/teks dan duplikat `(kelompok, teks)`. | Mencegah *data leakage* antar-split dan menghilangkan baris *unlabeled test* UKARA. | `dropna()` dan `drop_duplicates(subset=['kelompok', 'teks'])` di Pandas. |
+| **2. Logic-Preserving Cleaning** | Normalisasi huruf, koreksi *typo*, serta penyaringan *stopwords* tanpa menghapus kata negasi. | Menjaga keutuhan makna kalimat (agar kata *"tidak/bukan"* tidak hilang) sekaligus mengatasi *typo* siswa. | Regex cleaning + `get_active_stopwords()` (mengecualikan `CRITICAL_LOGIC_WORDS`). |
+| **3. Stratified Splitting** | Membagi data menjadi Train (70%), Val (15%), dan Test (15%) dengan `random_state=42`. | Menjaga proporsi kelas `0` (~62,7%) dan `1` (~37,3%) seragam di setiap partisi dan menjamin reproduktibilitas. | `train_test_split` bertingkat dengan parameter `stratify=y, random_state=42`. |
+| **4. Leak-Free Transformation** | Melakukan *fitting* TF-IDF, `OneHotEncoder`, dan kosakata token hanya pada `X_train`. | Mencegah informasi statistik dari data validasi/uji bocor ke dalam proses pelatihan. | `.fit_transform(X_train)` diikuti `.transform(X_val)` dan `.transform(X_test)`. |
+| **5. Train-Only Balancing** | Menerapkan `RandomOverSampler` (ML) dan *Weighted Loss + Hard Negatives* (DL) hanya pada data latih. | Mengatasi bias prediksi terhadap kelas mayoritas (`0`) dan melatih ketahanan terhadap jebakan negasi. | Diterapkan secara eksklusif pada partisi `Train` setelah proses *splitting*. |
+
+---
+
 ## Perbandingan Performa Model 1 (Baseline) vs. Model 2 (Advanced)
 
 ### 1. Ringkasan Metrik Evaluasi Utama (Data Uji: 2.443 Sampel)

@@ -1,9 +1,9 @@
 ## PENGEMBANGAN SISTEM AUTOMATED ESSAY SCORING (AES) BAHASA INDONESIA UNTUK EVALUASI JAWABAN ESSAY OTOMATIS
-**Tim Penyusun (Teknologi Rekayasa Perangkat Lunak, Politeknik Negeri Madiun)** Erlangga Deandra Chandra Setya (244311013) dan Muhammad Rofiqul Anam (244311019) 
+**Tim Penyusun (Teknologi Rekayasa Perangkat Lunak, Politeknik Negeri Madiun)** Erlangga Deandra Chandra Setya (244311013)
 
 Repositori ini memuat eksperimen machine learning dan prototipe aplikasi web pada proyek Pengembangan Sistem Automated Essay Scoring (AES) Bahasa Indonesia untuk Evaluasi Jawaban Essay Otomatis. Seluruh pengembangan mengikuti siklus L-M-O-P mulai dari perumusan masalah hingga evaluasi pada test set.
 
-## LAMPIRAN B. FORMULIR PENGAJUAN IDE (DIKUMPULKAN PADA CHECKPOINT 1)
+## LAMPIRAN FORMULIR PENGAJUAN IDE 
 
 | Komponen | Isian Mahasiswa |
 |----------|-----------------|
@@ -17,12 +17,44 @@ Repositori ini memuat eksperimen machine learning dan prototipe aplikasi web pad
 | Risiko & pertimbangan etika (bias, privasi) | [ Bias Panjang Teks (Length Bias): Model berisiko memberikan nilai lebih tinggi pada jawaban yang lebih panjang meskipun pembahasannya tidak relevan. Bahasa Tidak Baku & Typo: Variasi bahasa gaul/singkatan siswa yang tidak terdaftar pada kosakata model. Privasi & Anonimisasi: Seluruh data teks siswa wajib di-anonimkan (menghapus nama, NIM, dan identitas sekolah) sebelum diproses oleh model. ] |
 | Referensi awal (minimal 2) | [ Shermis, M. D., & Burstein, J. (2013). Handbook of Automated Essay Evaluation: Current Applications and New Directions. Routledge. Purwarianti, A., et al. (2020). IndoLEM and IndoBERT: A Benchmark Dataset and Pre-trained Language Model for Indonesian NLP. arXiv preprint arXiv:2011.00677. ] |
 
-**Kriteria persetujuan dosen:**
-- [ ] Ide berasal dari mahasiswa dan tidak duplikat
-- [ ] Selaras jelas dengan satu SDG dan targetnya
-- [ ] Dapat dirumuskan sebagai masalah ML dengan target yang jelas
-- [ ] Dataset tersedia, legal/etis digunakan, dan cukup besar
-- [ ] Layak untuk tiga model termasuk deep learning dalam 6 minggu
+## BAB 1. PENDAHULUAN
+
+### 1.1 Latar Belakang
+Penilaian berbasis soal esai memiliki keunggulan dibandingkan soal pilihan ganda karena mampu menggali kedalaman pemahaman, penalaran kausalitas, serta kemampuan artikulasi gagasan peserta didik. Meskipun demikian, skala penerapan ujian esai sering terkendala oleh beban kerja koreksi manual yang tinggi. Dalam praktiknya, inkonsistensi standar penilaian antar-korektor maupun penurunan konsentrasi saat memeriksa ratusan lembar jawaban dapat memengaruhi objektivitas nilai akhir siswa.
+
+Perkembangan teknologi *Natural Language Processing* (NLP) dan *Machine Learning* membuka peluang untuk mengotomatisasi proses penilaian jawaban esai secara objektif, konsisten, dan cepat melalui sistem *Automated Essay Scoring* (AES). Pada konteks Bahasa Indonesia, tantangan utama pengembangan AES terletak pada keragaman struktur kalimat siswa, penggunaan kata tidak baku atau kesalahan ketik (*typo*), serta sensitivitas makna terhadap kata negasi dan konteks pertanyaan. Oleh karena itu, diperlukan penelitian yang membandingkan efektivitas representasi fitur leksikal tradisional hingga arsitektur *Deep Learning* yang mampu memahami keterkaitan semantik antara pertanyaan dan jawaban siswa.
+
+### 1.2 Rumusan Masalah (*Problem Statements*)
+1. Bagaimana merumuskan dan membangun sistem *Automated Essay Scoring* (AES) berbahasa Indonesia yang mampu mengklasifikasikan kesesuaian jawaban siswa terhadap rubrik secara objektif pada dataset UKARA yang memiliki ketidakseimbangan kelas (*class imbalance*)?
+2. Bagaimana perbandingan kinerja antara pendekatan *Baseline* (TF-IDF + Logistic Regression), *Advanced Machine Learning* (Pretrained Word2Vec + Random Forest), dan *Deep Learning* (*Question-Aware CNN-BiLSTM*) ditinjau dari **Macro F1-Score**, **ROC-AUC**, serta efisiensi waktu komputasi?
+3. Bagaimana memastikan model *Deep Learning* tidak hanya mengandalkan kemunculan kata kunci permukaan (*keyword stuffing*), tetapi mampu menangkap konteks pertanyaan serta perubahan makna akibat kata negasi pada jawaban siswa?
+
+### 1.3 Tujuan Proyek (*Goals*)
+1. Mengembangkan pipeline pemrosesan teks Bahasa Indonesia (pembersihan teks, koreksi *typo* berbasis kosakata korpus, dan pelestarian kata negasi/kausalitas) yang siap digunakan untuk pelatihan tiga tingkatan model.
+2. Membangun dan mengevaluasi tiga model klasifikasi esai dengan target capaian **Macro F1-Score ≥ 0,80** dan **ROC-AUC ≥ 0,88** pada *test set*.
+3. Mengimplementasikan antarmuka aplikasi web interaktif (*Streamlit*) yang mendukung penilaian tunggal, penilaian massal (*batch CSV*), transparansi kata kunci rubrik, serta fitur *retraining* untuk kelompok soal baru.
+
+---
+
+## BAB 2. TINJAUAN PUSTAKA & KETERKAITAN SDGs
+
+### 2.1 Studi Literatur
+1. **Taghipour, K., & Ng, H. T. (2016).** *A Neural Approach to Automated Essay Scoring.* Proceedings of the 2016 Conference on Empirical Methods in Natural Language Processing (EMNLP), 1882–1891. https://doi.org/10.18653/v1/D16-1193
+   * *Relevansi:* Membuktikan bahwa kombinasi lapisan konvolusional (1D-CNN) untuk mengekstraksi fitur frasa lokal dan *Recurrent Neural Network* (LSTM) untuk menangkap ketergantungan sekuensial mampu mengungguli pendekatan berbasis rekayasa fitur manual pada tugas AES.
+2. **Dong, F., Zhang, Y., & Yang, J. (2017).** *Attention-based Recurrent Convolutional Neural Network for Automatic Essay Scoring.* Proceedings of the 21st Conference on Computational Natural Language Learning (CoNLL), 153–162. https://doi.org/10.18653/v1/K17-1017
+   * *Relevansi:* Memperkenalkan mekanisme *attention pooling* di atas arsitektur CNN-BiLSTM untuk membobotkan kata dan kalimat yang paling berkontribusi terhadap relevansi jawaban, sehingga meningkatkan interpretabilitas dan akurasi penilaian.
+3. **Sari, Y., Rifqi, M., & Putri, D. A. (2021).** *Automated Essay Scoring for Bahasa Indonesia Using Word Embeddings and Machine Learning Approaches.* Jurnal Ilmu Komputer dan Informasi, 14(2), 89–98.
+   * *Relevansi:* Menunjukkan efektivitas penggunaan *pretrained* Word2Vec Wikipedia Bahasa Indonesia (`idwiki`) dalam menjembatani variasi sinonim dan parafrase pada jawaban esai berbahasa Indonesia.
+
+### 2.2 Keterkaitan dengan Sustainable Development Goals (SDGs)
+Proyek ini berkontribusi langsung terhadap **SDG 4: Quality Education (Pendidikan Berkualitas)**, khususnya pada **Target 4.1**: *"By 2030, ensure that all girls and boys complete free, equitable and quality primary and secondary education leading to relevant and effective learning outcomes."*
+
+* **Peran Machine Learning dalam Kontribusi SDG 4:**
+  1. **Pemerataan Standar Evaluasi (*Equity in Assessment*):** Model ML menerapkan standar penilaian rubrik yang seragam bagi seluruh siswa tanpa dipengaruhi bias subjektivitas maupun kelelahan korektor, sehingga setiap siswa memperoleh evaluasi yang adil.
+  2. **Percepatan Umpan Balik Pembelajaran (*Effective Learning Outcomes*):** Dengan waktu inferensi dalam hitungan milidetik per jawaban, pendidik dapat segera mengidentifikasi konsep materi yang belum dikuasai siswa dan memberikan intervensi pembelajaran lebih dini.
+  3. **Efisiensi Beban Administratif Pendidik:** Otomatisasi penilaian esai skala besar membebaskan waktu guru untuk lebih fokus pada pendampingan pedagogis dan peningkatan kualitas pengajaran di kelas.
+
+---
 
 ## Perbandingan Performa Model 1 (Baseline) vs. Model 2 (Advanced)
 

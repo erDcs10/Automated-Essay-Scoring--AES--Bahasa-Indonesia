@@ -328,7 +328,7 @@ Pada parameter awal (`max_depth=None`, `min_samples_leaf=1`), pohon keputusan ce
 2. **Encoding Kelompok Soal:** Fitur `kelompok` (`11` kategori) diubah menjadi vektor *One-Hot* berdimensi `11` untuk diproses oleh cabang `group_fc`.
 3. **Penanganan Imbalance & Stabilitas Gradien:** Menggunakan `CrossEntropyLoss(weight=class_weights)` yang dihitung secara otomatis dari distribusi `train_df` (`10.828` sampel), dipadukan dengan `Dropout2d(p=0.2)` pada level embedding, `Dropout(0.35)` & `Dropout(0.175)` pada *classifier*, serta `clip_grad_norm_(max_norm=1.0)`.
 
-#### 6.3.4 – 6.3.5 Eksperimen Optimasi & Pelatihan Model Final (12 Epoch)
+#### 6.3.4 Eksperimen Optimasi & Pelatihan Model Final (12 Epoch)
 Optimasi dilakukan menggunakan optimizer **`AdamW(weight_decay=1e-4)`** dan penjadwal **`ReduceLROnPlateau(mode='min', factor=0.5, patience=2)`** berdasarkan `val_loss`:
 
 **Tabel Perbandingan Eksperimen Optimasi Hyperparameter Deep Learning (Validation Set — 1.353 Sampel):**
@@ -356,13 +356,11 @@ Optimasi dilakukan menggunakan optimizer **`AdamW(weight_decay=1e-4)`** dan penj
 | **11** | `0,3913` | **`0,4156`** | `0,7908` | `0,7820` | *Val Loss* terendah (`0,4156`). |
 | **12** | `0,3804` | `0,4163` | `0,8012` | `0,7896` | Pelatihan selesai dengan selisih *Train–Val Loss* kecil (`0,0359`). |
 
-# LAPORAN PROYEK MACHINE LEARNING — MINGGU 5: [O] OPTIMIZATION DEEP LEARNING
-
 ---
 
-## BAB 6.3 LANJUTAN: OPTIMASI DAN DIAGNOSIS MODEL DEEP LEARNING (`QuestionAwareCNNBiLSTM`)
+### BAB 6.3 LANJUTAN: OPTIMASI DAN DIAGNOSIS MODEL DEEP LEARNING (`QuestionAwareCNNBiLSTM`)
 
-### 6.3.4 Konfigurasi Training Deep Learning
+#### 6.3.4 Konfigurasi Training Deep Learning
 Pelatihan dan optimasi **Model 3 (`QuestionAwareCNNBiLSTM`)** dirancang untuk memaksimalkan kinerja pada metrik utama **Macro F1-Score** sekaligus menjaga stabilitas pembelajaran pada kelas minoritas (`label = 1`). Konfigurasi lengkap pelatihan ditetapkan sebagai berikut:
 
 | Komponen Training | Konfigurasi Terpilih | Alasan & Justifikasi Teknis |
@@ -377,7 +375,7 @@ Pelatihan dan optimasi **Model 3 (`QuestionAwareCNNBiLSTM`)** dirancang untuk me
 
 ---
 
-### 6.3.5 Perbandingan Eksperimen Optimasi Hyperparameter
+#### 6.3.5 Perbandingan Eksperimen Optimasi Hyperparameter
 Sebelum melatih model final selama 12 epoch, dilakukan **2 eksperimen komparasi awal** (masing-masing 6 epoch) dengan memvariasikan *learning rate*, *batch size*, dan *dropout rate* pada *Validation Set* (`1.353` sampel):
 
 | Eksperimen | Learning Rate | Batch Size | Dropout Rate | Epoch | Waktu Training (detik) | Best Val Accuracy | Best Val Macro F1 | Val QWK |
@@ -392,7 +390,7 @@ Sebelum melatih model final selama 12 epoch, dilakukan **2 eksperimen komparasi 
 
 ---
 
-### 6.3.6 Pelatihan Model Final, Kurva Pembelajaran, dan Diagnosis Pelatihan
+#### 6.3.6 Pelatihan Model Final, Kurva Pembelajaran, dan Diagnosis Pelatihan
 * **Platform & Hardware Komputasi:** Eksekusi lokal pada **Windows 11**, Python `.venv` (PyTorch CUDA), dengan akselerasi GPU **NVIDIA GeForce GTX 1650 Ti (4 GB GDDR6)**.
 * **Total Waktu Training Model Final (12 Epoch):** **`[xx.xx]` detik** (~`[x.xx]` detik/epoch) pada `10.828` sampel latih dan `1.353` sampel validasi.
 
@@ -407,7 +405,7 @@ Sebelum melatih model final selama 12 epoch, dilakukan **2 eksperimen komparasi 
 
 ---
 
-### 6.3.7 Penyimpanan Model Terbaik dan Ringkasan Arsitektur (`MODEL SUMMARY`)
+#### 6.3.7 Penyimpanan Model Terbaik dan Ringkasan Arsitektur (`MODEL SUMMARY`)
 Bobot model pada epoch dengan nilai **Validation Macro F1-Score tertinggi** disimpan secara otomatis ke dalam berkas artefak **`best_dl_cnn_bilstm.pt`** beserta metadata kategori kelompok (`kelompok_categories`), panjang sekuens (`MAX_LEN = 80`), dan rasio *dropout*.
 
 **Ringkasan Arsitektur & Jumlah Parameter (`QuestionAwareCNNBiLSTM`):**

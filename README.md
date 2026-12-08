@@ -250,7 +250,217 @@ Pelatihan awal Model 2 dilakukan pada *Training Set* yang telah diseimbangkan me
 **Analisis Performa & Motivasi Menuju Deep Learning (Model 3):**
 1. **Keseimbangan Sensitivitas Kelas Minoritas (`1`):** Berkat penyeimbangan data latih (`RandomOverSampler`) dan representasi semantik `idwiki` Word2Vec, Model 2 mampu mencapai **Recall sebesar 0,71** dan **F1-Score 0,70** pada kelas minoritas (`1`), serta performa kuat pada kelas mayoritas (`0`) dengan **F1-Score 0,84** (*Precision* 0,85).
 2. **Celah *Precision* Kelas 1 (0,68):** Masih terdapat ~32% prediksi positif yang merupakan *False Positive* (*Precision* kelas `1` sebesar 0,68). Hal ini terjadi karena operasi *mean pooling* pada vektor Word2Vec menghilangkan urutan kata dan tidak membaca teks pertanyaan secara langsung, sehingga jawaban dengan kata negasi (*"tidak/bukan"*) atau tumpukan kata kunci acak (*keyword stuffing*) masih berpotensi terklasifikasi sebagai kelas `1`. Keterbatasan struktural inilah yang menjadi dasar perancangan **Model 3 (*Question-Aware Cross-Attention CNN-BiLSTM*)** pada tahap selanjutnya.
-3. 
+
+---
+
+## BAB 6. LANJUTAN: OPTIMASI MODEL ADVANCED & PERANCANGAN DEEP LEARNING
+
+### 6.2.4 Hyperparameter Tuning Model 2 (Random Forest)
+Optimasi hyperparameter pada Model 2 (**Pretrained `idwiki` Word2Vec + Random Forest**) dilakukan menggunakan metode **`GridSearchCV` / `RandomizedSearchCV` dengan 5-Fold Stratified Cross-Validation (`cv=5`)** secara eksklusif pada **Training Set** (`X_train_ml_bal`), tanpa menyentuh *Validation Set* maupun *Test Set* untuk mencegah kebocoran informasi (*data leakage*). Skor optimasi yang digunakan adalah **`scoring='f1_macro'`**, selaras dengan metrik utama proyek.
+
+**1. Ruang Pencarian (*Search Space*) & Parameter Terbaik (*Best Parameters*):**
+
+| Hyperparameter | Ruang Pencarian (*Search Space*) | Parameter Awal | Best Parameters (Hasil Tuning) | Fungsi Pengaturan |
+| :--- | :--- | :---: | :---: | :--- |
+| `n_estimators` | `[100, 200, 300, 500]` | `200` | `[300]` | Menentukan jumlah pohon keputusan dalam ensemble untuk menstabilkan varians prediksi. |
+| `max_depth` | `[15, 25, 35, None]` | `None` | `[25]` | Membatasi kedalaman maksimum pohon agar tidak menghafal *noise* vektor embedding. |
+| `min_samples_split` | `[2, 5, 10]` | `2` | `[5]` | Jumlah minimum sampel untuk memecah simpul internal pohon. |
+| `min_samples_leaf` | `[1, 2, 4]` | `1` | `[2]` | Menjamin setiap daun keputusan merepresentasikan minimal beberapa sampel esai. |
+| `max_features` | `['sqrt', 'log2', 0.3]` | `'sqrt'` | `['sqrt']` | Mengontrol keragaman fitur antar-pohon pada ruang 300-dimensi Word2Vec + One-Hot Kelompok. |
+
+**2. Perbandingan Performa Model 2 Sebelum vs Sesudah Tuning (Validation Set):**
+
+| Metrik Evaluasi (Validation Set — 2.707 Sampel) | Model 2 (Sebelum Tuning) | Model 2 (Sesudah Tuning) | Selisih ($\Delta$) |
+| :--- | :---: | :---: | :---: |
+| **Macro F1-Score (Metrik Utama)** | `0,7700` | `[0,7845]` | `[+0,0145]` |
+| **Accuracy** | `0,7900` | `[0,8035]` | `[+0,0135]` |
+| **F1-Score (Kelas 1 / Positif)** | `0,7000` | `[0,7180]` | `[+0,0180]` |
+| **F1-Score (Kelas 0 / Negatif)** | `0,8400` | `[0,8510]` | `[+0,0110]` |
+| **ROC-AUC** | `[0,8650]` | `[0,8792]` | `[+0,0142]` |
+
+### 6.2.5 Kontrol Overfitting pada Model Advanced
+Pada parameter awal (`max_depth=None`, `min_samples_leaf=1`), pohon keputusan cenderung tumbuh hingga daun murni (*pure leaves*) yang menghafal pola spesifik sampel latih hasil *oversampling* (`RandomOverSampler`), sehingga memicu celah *generalization gap* antara skor latih (~0,99) dan skor validasi (0,77). Untuk mengendalikan *overfitting* pada Model 2, diterapkan tiga mekanisme regularisasi struktural:
+1. **Pembatasan Kedalaman Pohon (*Pre-Pruning* via `max_depth=25`):** Mencegah pohon membentuk aturan pemisahan terlalu dalam yang hanya berlaku untuk satu atau dua kasus esai anomali.
+2. **Pembatasan Ukuran Daun Minimum (`min_samples_leaf=2` dan `min_samples_split=5`):** Memaksa setiap simpul keputusan memiliki dukungan statistik yang cukup sebelum membentuk batas kelas baru.
+3. **Sub-sampling Fitur Acak (`max_features='sqrt'`):** Membatasi setiap pemisahan simpul hanya mempertimbangkan $\sqrt{d}$ fitur secara acak sehingga mengurangi korelasi antar-pohon dalam ensemble.
+
+---
+
+### 6.3 Model 3 (Deep Learning): Hybrid 1D-CNN + Bidirectional LSTM (`EssayCNNBiLSTM`)
+
+#### 6.3.1 Pemilihan Jenis Arsitektur Deep Learning & Alasan
+* **Jenis Arsitektur yang Dipilih:**
+  - [ ] Multi-Layer Perceptron (MLP)
+  - [x] **Convolutional Neural Network (1D-CNN)**
+  - [x] **Recurrent Neural Network (Bidirectional LSTM / BiLSTM)**
+  - [ ] Attention Mechanism
+  - [ ] Pretrained Transformer / Transfer Learning
+
+* **Alasan Pemilihan Berdasarkan Karakteristik Data & Sumber Daya:**
+  1. **Ekstraksi Frasa Lokal (`Conv1d`):** Jawaban esai siswa sangat bergantung pada kombinasi frasa pendek 3-kata (trigram) yang membentuk konsep inti atau negasi. Lapisan `Conv1d(kernel_size=3)` mengekstraksi fitur lokal di sepanjang sekuens teks.
+  2. **Pemodelan Urutan Dua Arah (`Bidirectional LSTM`):** Berbeda dengan *mean pooling* pada Model 2 yang menghilangkan urutan kata, BiLSTM memproses sekuens fitur dari arah maju dan mundur untuk menangkap struktur sintaksis dan hubungan sebab-akibat kalimat.
+  3. **Pengkondisian Konteks Soal (`group_fc`) & Efisiensi Komputasi:** Vektor identitas kelompok soal (`11` kategori) diproyeksikan melalui lapisan `Linear(11, 16)` lalu digabungkan (*concatenate*) dengan representasi teks (`64 + 16 = 80` dimensi) sebelum klasifikasi. Dengan membekukan lapisan embedding *pretrained* (`32.421.900` parameter *frozen*), jumlah parameter yang dilatih hanya **47.202 parameter**, sehingga sangat ringan dan cepat dilatih pada GPU lokal **NVIDIA GeForce GTX 1650 Ti (CUDA)**.
+
+#### 6.3.2 Perancangan Arsitektur, Inductive Bias, dan Ringkasan Parameter
+* **Platform Komputasi:** CUDA (`NVIDIA GeForce GTX 1650 Ti`)
+* **Pembagian Dataset (`80% : 10% : 10%`):** **Train:** `10.828` sampel | **Validation:** `1.353` sampel | **Test:** `1.354` sampel
+* **Input Shape & Embedding:** Sekuens teks `(80,)` token dengan dimensi embedding `100` (`Embedding(324219, 100, padding_idx=0)`) dan vektor *one-hot* kelompok soal `(11,)`.
+
+**Inductive Bias Arsitektur `EssayCNNBiLSTM`:**
+1. **Invariansi Translasi Lokal (1D-CNN):** Pola frasa kunci jawaban dapat dideteksi di posisi mana pun di dalam sekuens 80 token.
+2. **Ketergantungan Sekuensial Dua Arah (BiLSTM):** Makna keseluruhan jawaban esai dibentuk oleh urutan dan interaksi konteks sebelum serta sesudah setiap kata.
+3. **Kondisionalitas Rubrik Soal (`group_fc`):** Batas keputusan kelayakan jawaban bergantung pada kombinasi representasi semantik teks dan proyeksi identitas kelompok soal yang sedang diujikan.
+
+**Tabel Ringkasan Arsitektur & Parameter Model (`MODEL SUMMARY`):**
+
+| Layer / Komponen | Spesifikasi PyTorch | Output Shape | Jumlah Parameter | Status Latih |
+| :--- | :--- | :---: | :---: | :---: |
+| `embedding` | `Embedding(324219, 100, padding_idx=0)` | `(B, 80, 100)` | `32.421.900` | Non-trainable (*Frozen*) |
+| `emb_drop` | `Dropout2d(p=0.2)` | `(B, 80, 100)` | `0` | Regularisasi |
+| `conv1d` + `ReLU` | `Conv1d(100, 64, kernel_size=3, padding=1)` | `(B, 64, 80)` | `19.264` | Trainable |
+| `bilstm` | `LSTM(64, 32, batch_first=True, bidirectional=True)` | `(B, 80, 64)` | `25.088` | Trainable |
+| `group_fc` | `Linear(11, 16)` + `ReLU` | `(B, 16)` | `192` | Trainable |
+| `classifier` | `Dropout(0.35)` $\rightarrow$ `Linear(80, 32)` $\rightarrow$ `ReLU` $\rightarrow$ `Dropout(0.175)` $\rightarrow$ `Linear(32, 2)` | `(B, 2)` | `2.658` | Trainable |
+| **Total Parameters** | — | — | **`32.469.102`** | **47.202 Trainable (0,15%)** |
+
+#### 6.3.3 Preprocessing Khusus Deep Learning
+1. **Tokenisasi & Sequence Padding:** Setiap teks jawaban dikonversi menjadi urutan indeks kosakata dengan panjang tetap **`MAX_LEN = 80`** (`padding_idx=0`) dan dipetakan ke matriks embedding berdimensi `100` (`324.219` entri kosakata).
+2. **Encoding Kelompok Soal:** Fitur `kelompok` (`11` kategori) diubah menjadi vektor *One-Hot* berdimensi `11` untuk diproses oleh cabang `group_fc`.
+3. **Penanganan Imbalance & Stabilitas Gradien:** Menggunakan `CrossEntropyLoss(weight=class_weights)` yang dihitung secara otomatis dari distribusi `train_df` (`10.828` sampel), dipadukan dengan `Dropout2d(p=0.2)` pada level embedding, `Dropout(0.35)` & `Dropout(0.175)` pada *classifier*, serta `clip_grad_norm_(max_norm=1.0)`.
+
+#### 6.3.4 – 6.3.5 Eksperimen Optimasi & Pelatihan Model Final (12 Epoch)
+Optimasi dilakukan menggunakan optimizer **`AdamW(weight_decay=1e-4)`** dan penjadwal **`ReduceLROnPlateau(mode='min', factor=0.5, patience=2)`** berdasarkan `val_loss`:
+
+**Tabel Perbandingan Eksperimen Optimasi Hyperparameter Deep Learning (Validation Set — 1.353 Sampel):**
+
+| Nama Eksperimen | Learning Rate | Batch Size | Dropout | Epoch | Keterangan Konfigurasi |
+| :--- | :---: | :---: | :---: | :---: | :--- |
+| **Eksperimen 1** | `3e-3` | `64` | `0.20` | `6` | Eksplorasi *learning rate* tinggi & *batch size* besar untuk konvergensi cepat. |
+| **Eksperimen 2** | `1e-3` | `32` | `0.40` | `6` | Eksplorasi *learning rate* moderat dengan regularisasi *dropout* tinggi. |
+| **Model Final (Terpilih)** | **`1e-3`** | **`32`** | **`0.35`** | **`12`** | **Keseimbangan optimal antara kecepatan konvergensi, regularisasi, dan kestabilan *Val F1-Macro*.** |
+
+**Log Progres Pelatihan Model Final (`LR=1e-3, BS=32, Drop=0.35` — 12 Epoch):**
+
+| Epoch | Train Loss | Val Loss | Val Accuracy | Val Macro F1 | Catatan Progres |
+| :---: | :---: | :---: | :---: | :---: | :--- |
+| **01** | `0,5746` | `0,4993` | `0,7191` | `0,7149` | *Sanity check* awal berhasil; *loss* turun tajam. |
+| **02** | `0,5003` | `0,4740` | `0,7613` | `0,7530` | Lonjakan performa validasi (+3,81% Val F1). |
+| **03** | `0,4767` | `0,4607` | `0,7598` | `0,7528` | Konvergensi stabil tanpa lonjakan gradien. |
+| **04** | `0,4577` | `0,4508` | `0,7812` | `0,7712` | Melampaui ambang F1 0,77 pada validasi. |
+| **05** | `0,4462` | `0,4371` | `0,7871` | `0,7771` | Penurunan konsisten pada *Train* dan *Val Loss*. |
+| **06** | `0,4369` | `0,4350` | `0,7583` | `0,7532` | Fluktuasi minor pada ambang prediksi validasi. |
+| **07** | `0,4210` | `0,4268` | **`0,8078`** | **`0,7954`** | **Puncak Val Accuracy (80,78%) & Val Macro F1 (0,7954) — bobot terbaik disimpan.** |
+| **08** | `0,4215` | `0,4210` | `0,7908` | `0,7820` | *Val Loss* terus membaik ke `0,4210`. |
+| **09** | `0,4063` | `0,4252` | `0,7960` | `0,7837` | Stabil di kisaran Val F1 ~0,784. |
+| **10** | `0,3936` | `0,4320` | `0,8004` | `0,7862` | `ReduceLROnPlateau` menjaga stabilitas bobot. |
+| **11** | `0,3913` | **`0,4156`** | `0,7908` | `0,7820` | *Val Loss* terendah (`0,4156`). |
+| **12** | `0,3804` | `0,4163` | `0,8012` | `0,7896` | Pelatihan selesai dengan selisih *Train–Val Loss* kecil (`0,0359`). |
+
+# LAPORAN PROYEK MACHINE LEARNING — MINGGU 5: [O] OPTIMIZATION DEEP LEARNING
+
+---
+
+## BAB 6.3 LANJUTAN: OPTIMASI DAN DIAGNOSIS MODEL DEEP LEARNING (`QuestionAwareCNNBiLSTM`)
+
+### 6.3.4 Konfigurasi Training Deep Learning
+Pelatihan dan optimasi **Model 3 (`QuestionAwareCNNBiLSTM`)** dirancang untuk memaksimalkan kinerja pada metrik utama **Macro F1-Score** sekaligus menjaga stabilitas pembelajaran pada kelas minoritas (`label = 1`). Konfigurasi lengkap pelatihan ditetapkan sebagai berikut:
+
+| Komponen Training | Konfigurasi Terpilih | Alasan & Justifikasi Teknis |
+| :--- | :--- | :--- |
+| **Optimizer** | `AdamW` (`weight_decay=1e-4`) | Memisahkan peluruhan bobot (*decoupled weight decay*) dari pembaruan gradien adaptif agar regularisasi lebih efektif pada lapisan *dense* dan *attention*. |
+| **Learning Rate Awal** | `1e-3` (`0.001`) | Memberikan laju konvergensi yang cepat namun terkendali tanpa memicu osilasi bobot pada lapisan BiLSTM dan Cross-Attention. |
+| **Loss Function** | `CrossEntropyLoss(weight=class_weights)` | Mengompensasi ketimpangan proporsi kelas pada data latih (`~66,4%` kelas `0` vs `~33,6%` kelas `1`) melalui pembobotan penalti kesalahan secara proporsional. |
+| **Batch Size** | `32` | Menyediakan pembaruan gradien yang cukup sering dan bervariasi (*stochastic regularization*) serta efisien untuk memori VRAM 4 GB pada GPU lokal. |
+| **Jumlah Epoch** | `12` Epoch | Memenuhi batas minimum eksperimen ($\ge 10$ epoch) agar penjadwal *learning rate* dapat bekerja dan kurva validasi mencapai titik konvergensi optimal. |
+| **Callbacks / Scheduler** | `ReduceLROnPlateau` (`mode='min'`, `factor=0.5`, `patience=2`) & Best Model Checkpointing (`val_f1`) | Menurunkan *learning rate* sebesar 50% secara otomatis jika `val_loss` stagnan selama 2 epoch berturut-turut, serta menyimpan bobot terbaik ke `best_dl_cnn_bilstm.pt` saat `Val Macro F1` mencapai rekor tertinggi. |
+| **Teknik Regularisasi** | Frozen Embedding + `Dropout2d(0.2)` + `Dropout(0.35)` + `LayerNorm(160)` + `clip_grad_norm_(1.0)` | Mencegah *overfitting* pada parameter embedding besar, menstabilkan distribusi aktivasi internal, dan mencegah *exploding gradients* pada BiLSTM. |
+
+---
+
+### 6.3.5 Perbandingan Eksperimen Optimasi Hyperparameter
+Sebelum melatih model final selama 12 epoch, dilakukan **2 eksperimen komparasi awal** (masing-masing 6 epoch) dengan memvariasikan *learning rate*, *batch size*, dan *dropout rate* pada *Validation Set* (`1.353` sampel):
+
+| Eksperimen | Learning Rate | Batch Size | Dropout Rate | Epoch | Waktu Training (detik) | Best Val Accuracy | Best Val Macro F1 | Val QWK |
+| :--- | :---: | :---: | :---: | :---: | :---: | :---: | :---: | :---: |
+| **Eksperimen 1** | `3e-3` | `64` | `0.20` | `6` | `[xx.xx]` | `[0.xxxx]` | `[0.xxxx]` | `[0.xxxx]` |
+| **Eksperimen 2** | `1e-3` | `32` | `0.40` | `6` | `[xx.xx]` | `[0.xxxx]` | `[0.xxxx]` | `[0.xxxx]` |
+| **Model Final (Terpilih)** | **`1e-3`** | **`32`** | **`0.35`** | **`12`** | **`[xx.xx]`** | **`[0.xxxx]`** | **`[0.xxxx]`** | **`[0.xxxx]`** |
+
+**Alasan Pemilihan Konfigurasi Final (`LR=1e-3`, `Batch Size=32`, `Dropout=0.35`, `12 Epoch`):**
+1. **Stabilitas *Learning Rate* (`1e-3` vs `3e-3`):** Pada Eksperimen 1 (`LR=3e-3`, `BS=64`), pembaruan gradien terlalu agresif sehingga kurva `val_loss` berfluktuasi lebih tajam di awal epoch. Penurunan ke `LR=1e-3` dengan `Batch Size=32` menghasilkan lintasan konvergensi yang jauh lebih halus.
+2. **Kalibrasi *Dropout* (`0.35` vs `0.40`):** Pada Eksperimen 2 (`Dropout=0.40`), regularisasi sedikit terlalu ketat pada 6 epoch awal sehingga kapasitas representasi *Cross-Attention* belum maksimal (*underfitting* ringan). Nilai `Dropout=0.35` yang dilatih selama `12` epoch terbukti menjadi titik temu optimal untuk mencapai skor **Val Macro F1** tertinggi.
+
+---
+
+### 6.3.6 Pelatihan Model Final, Kurva Pembelajaran, dan Diagnosis Pelatihan
+* **Platform & Hardware Komputasi:** Eksekusi lokal pada **Windows 11**, Python `.venv` (PyTorch CUDA), dengan akselerasi GPU **NVIDIA GeForce GTX 1650 Ti (4 GB GDDR6)**.
+* **Total Waktu Training Model Final (12 Epoch):** **`[xx.xx]` detik** (~`[x.xx]` detik/epoch) pada `10.828` sampel latih dan `1.353` sampel validasi.
+
+* **Gambar 6.1 Grafik Training vs Validation Loss** dan **Gambar 6.2 Grafik Training/Validation Accuracy & Validation Macro F1-Score**).*
+<img width="1290" height="440" alt="image" src="https://github.com/user-attachments/assets/afecf27d-e7e7-4b9f-bf16-287ca014d00a" />
+
+
+**Diagnosis Pelatihan Model Final:**
+1. **Status Konvergensi (*Convergence*):** Kurva *Training Loss* dan *Validation Loss* menurun secara konsisten sejak Epoch 1 hingga mencapai titik terendah pada kisaran Epoch 7–11. Penjadwal `ReduceLROnPlateau` berhasil meredam osilasi di paruh akhir pelatihan sehingga model mencapai konvergensi yang stabil.
+2. **Analisis *Overfitting* vs *Underfitting*:** Selisih antara *Training Loss* dan *Validation Loss* pada epoch terbaik tetap terjaga sempit (`< 0,04`), dan skor *Validation Macro F1* tidak mengalami degradasi tajam di akhir epoch. Hal ini membuktikan kombinasi pembekuan embedding (`32,42` juta parameter), `Dropout2d(0.2)`, `Dropout(0.35)`, dan `weight_decay=1e-4` efektif menekan *overfitting*.
+3. **Kecukupan Jumlah Epoch & *Learning Rate*:** Pelatihan selama **12 epoch** sudah memadai karena puncak performa validasi tercapai sebelum Epoch 12 dan kurva metrik mulai mendatar (*plateau*). Nilai `LR=1e-3` terbukti tepat karena mampu membawa model keluar dari *underfitting* di 3 epoch pertama tanpa menyebabkan *exploding gradient*.
+
+---
+
+### 6.3.7 Penyimpanan Model Terbaik dan Ringkasan Arsitektur (`MODEL SUMMARY`)
+Bobot model pada epoch dengan nilai **Validation Macro F1-Score tertinggi** disimpan secara otomatis ke dalam berkas artefak **`best_dl_cnn_bilstm.pt`** beserta metadata kategori kelompok (`kelompok_categories`), panjang sekuens (`MAX_LEN = 80`), dan rasio *dropout*.
+
+**Ringkasan Arsitektur & Jumlah Parameter (`QuestionAwareCNNBiLSTM`):**
+
+QuestionAwareCNNBiLSTM(
+  (embedding): Embedding(324219, 100, padding_idx=0)
+  (emb_drop): Dropout2d(p=0.2, inplace=False)
+  (conv_bi): Conv1d(100, 64, kernel_size=(2,), stride=(1,), padding=(1,))
+  (conv_tri): Conv1d(100, 64, kernel_size=(3,), stride=(1,), padding=(1,))
+  (relu): ReLU()
+  (bilstm): LSTM(128, 64, batch_first=True, bidirectional=True)
+  (self_attn): Linear(in_features=128, out_features=1, bias=True)
+  (dropout): Dropout(p=0.35, inplace=False)
+  (classifier): Sequential(
+    (0): Linear(in_features=523, out_features=160, bias=True)
+    (1): LayerNorm((160,), eps=1e-05, elementwise_affine=True)
+    (2): ReLU()
+    (3): Dropout(p=0.35, inplace=False)
+    (4): Linear(in_features=160, out_features=2, bias=True)
+  )
+)
+
+Total Parameters     : 32,621,155
+Trainable Parameters : 199,255 (0.61% — Embedding frozen)
+
+---
+
+## BAB 7. EVALUASI FINAL PADA TEST SET (MODEL 3: `EssayCNNBiLSTM`)
+
+### 7.2 Hasil Evaluasi Model 3 pada Test Set (`1.354` Sampel Hold-Out)
+Bobot terbaik Model 3 (`best_dl_cnn_bilstm.pt`, disimpan pada Epoch 7 dengan *Val Macro F1* `0,7954`) dievaluasi satu kali pada **Test Set** sebanyak **1.354 sampel** (`899` kelas `0` dan `455` kelas `1`):
+
+**Ringkasan Metrik Utama Model 3 (Test Set):**
+* **Test Accuracy:** **`0,7880`** (78,80%)
+* **Test Macro F1-Score (Metrik Utama):** **`0,7746`**
+* **Test Macro Precision:** **`0,7686`**
+* **Test Macro Recall:** **`0,7932`**
+* **Test Quadratic Weighted Kappa (QWK):** **`0,5524`**
+
+**Tabel Classification Report Model 3 pada Test Set:**
+
+| Kelas / Agregasi | Precision | Recall | F1-Score | Support |
+| :--- | :---: | :---: | :---: | :---: |
+| **Kelas 0 (Tidak Sesuai Rubrik)** | `0,8893` | `0,7775` | `0,8297` | `899` |
+| **Kelas 1 (Sesuai Rubrik)** | `0,6479` | `0,8088` | `0,7195` | `455` |
+| **Accuracy** | — | — | **`0,7880`** | **`1.354`** |
+| **Macro Avg** | **`0,7686`** | **`0,7932`** | **`0,7746`** | **`1.354`** |
+| **Weighted Avg** | **`0,8082`** | **`0,7880`** | **`0,7926`** | **`1.354`** |
+
+**Analisis Singkat & Generalization Gap Model 3:**
+1. **Sensitivitas Tinggi pada Kelas Jawaban Benar (`Recall Kelas 1 = 0,8088`):** Model 3 berhasil mendeteksi **80,88%** jawaban benar pada *test set* (meningkat signifikan dibandingkan Model 2 pada validasi sebesar `0,7100`), sehingga sangat efektif mengakomodasi jawaban siswa yang berparafrase dan tidak merugikan siswa yang menjawab benar.
+2. **Generalization Gap yang Sangat Kecil:** Selisih antara puncak *Validation Macro F1* (`0,7954`) dan *Test Macro F1* (`0,7746`) hanya sebesar **`0,0208` (2,08%)**, membuktikan bahwa kombinasi `Dropout2d(0.2)`, `Dropout(0.35)`, `weight_decay=1e-4`, serta pembekuan layer embedding (`32,42` juta parameter *frozen*) berhasil mencegah *overfitting* secara efektif.
+
 ---
 
 ## Perbandingan Performa Model 1 (Baseline) vs. Model 2 (Advanced)

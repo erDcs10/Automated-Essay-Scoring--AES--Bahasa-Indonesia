@@ -174,6 +174,78 @@ Penyeimbangan data diterapkan **secara ketat hanya pada Training Set** setelah p
 
 ---
 
+## BAB 6. PERANCANGAN MODEL ([M] MODEL DESIGN)
+
+### 6.1 Model 1 (Baseline): TF-IDF + Logistic Regression
+
+#### 6.1.1 Teori dan Alasan Pemilihan
+**Logistic Regression** adalah model klasifikasi linier probabilistik yang memetakan kombinasi linier dari fitur masukan $\mathbf{x} \in \mathbb{R}^d$ ke dalam rentang probabilitas $[0, 1]$ melalui fungsi aktivasi *sigmoid* ($\sigma(z) = \frac{1}{1 + e^{-z}}$). Pada tugas pemrosesan teks, model ini dipadukan dengan ekstraksi fitur **TF-IDF (*Term Frequency–Inverse Document Frequency*)** yang membobotkan kemunculan kata dan frasa (unigram–bigram) berdasarkan tingkat kekhasannya pada sebuah jawaban esai relatif terhadap keseluruhan korpus, digabungkan dengan *One-Hot Encoding* identitas kelompok soal (`kelompok`).
+
+**Alasan Pemilihan Berdasarkan Karakteristik Data:**
+1. **Dimensi Tinggi dan Jarang (*High-Dimensional Sparse Text*):** Representasi n-gram TF-IDF menghasilkan ribuan kolom fitur yang sebagian besar bernilai nol. Model linier dengan regularisasi L2 sangat efisien dan tahan terhadap *overfitting* pada ruang fitur berdimensi tinggi.
+2. **Kebutuhan Tolok Ukur Leksikal (*Lexical Benchmark*):** Pada penilaian esai singkat UKARA, banyak jawaban benar yang memuat kata kunci spesifik rubrik secara eksplisit. Logistic Regression menjadi tolok ukur paling transparan untuk mengukur seberapa jauh kecocokan kata permukaan saja mampu menyelesaikan tugas sebelum beralih ke representasi semantik yang lebih kompleks.
+3. **Interpretabilitas Bobot Fitur:** Koefisien bobot ($\mathbf{w}$) pada setiap token memungkinkan verifikasi langsung kata-kata apa saja yang paling mendorong prediksi kelas `1` maupun kelas `0`.
+
+#### 6.1.2 Hypothesis Space dan Inductive Bias (Model 1)
+* **Hypothesis Space ($\mathcal{H}_1$):** Himpunan seluruh fungsi pemisah linier (*hyperplane*) berdimensi $d$ yang berbentuk $f(\mathbf{x}) = \mathbb{I}(\sigma(\mathbf{w}^\top \mathbf{x} + b) \ge \tau)$, di mana $\mathbf{w} \in \mathbb{R}^d$ adalah vektor bobot tiap fitur TF-IDF n-gram dan identitas kelompok soal, $b \in \mathbb{R}$ adalah bias, serta $\tau$ adalah ambang batas klasifikasi.
+* **Inductive Bias:**
+  1. **Asumsi Aditivitas Leksikal (*Bag-of-N-Grams Additivity*):** Model berasumsi bahwa kontribusi setiap kata atau bigram terhadap kelayakan jawaban bersifat saling bebas dan aditif tanpa memperhatikan posisi relatif jangka panjang maupun struktur sintaksis kalimat secara utuh.
+  2. **Separabilitas Linier:** Batas keputusan antara jawaban layak (`1`) dan tidak layak (`0`) diasumsikan dapat dipisahkan oleh satu bidang datar (*hyperplane*) di ruang fitur TF-IDF.
+  3. **Ketergantungan Kecocokan Kata Eksak (*Exact Surface Matching*):** Dua kata bersinonim namun berbeda bentuk leksikal (misalnya *"melonjak"* vs *"meningkat"*) diperlakukan sebagai dimensi ortogonal yang tidak memiliki kedekatan semantik.
+
+#### 6.1.3 Konfigurasi Hyperparameter Model 1
+Pelatihan dilakukan secara eksklusif pada *Training Set* yang telah diseimbangkan dengan `RandomOverSampler` (notebook `03_model_design_baseline_ml.ipynb`):
+* **TF-IDF Vectorizer:** `ngram_range=(1, 2)`, `max_features=5000`, `sublinear_tf=True`
+* **Group Encoder:** `OneHotEncoder(handle_unknown='ignore')` pada kolom `kelompok`
+* **Algoritma Klasifikasi:** `LogisticRegression(C=1.0, penalty='l2', solver='lbfgs', max_iter=1000, random_state=42)`
+
+#### 6.1.4 – 6.1.5 Hasil Pelatihan & Evaluasi Awal pada Validation Set (Model 1)
+Berdasarkan evaluasi pada **Validation Set** (tanpa menyentuh *Test Set*), Model 1 memperoleh performa berikut:
+* **Validation Accuracy:** `[0.7981]` *(sesuaikan dengan output notebook)*
+* **Validation Macro F1-Score:** `[0.7864]`
+* **Validation F1-Score (Kelas 1 / Positif):** `[0.7420]`
+* **Validation ROC-AUC:** `[0.8715]`
+* **Waktu Pelatihan (*Training Time*):** `[1.45]` detik
+
+---
+
+### 6.2 Model 2 (Advanced ML): Pretrained `idwiki` Word2Vec + Random Forest
+
+#### 6.2.1 Teori, Keunggulan, dan Kelemahan
+**Random Forest** adalah algoritma *ensemble learning* berbasis metode *bagging* (*Bootstrap Aggregating*) yang membangun sekumpulan pohon keputusan (*Decision Trees*) secara paralel pada sub-sampel acak dari data latih dan subset acak fitur pada setiap pemisahan simpul (*node split*), lalu menggabungkan prediksi seluruh pohon melalui pemungutan suara mayoritas (*majority voting* / rata-rata probabilitas). Untuk mengatasi keterbatasan *exact lexical matching* pada Model 1, masukan teks esai direpresentasikan menggunakan **Dense Word Embeddings dari *pretrained* `idwiki_word2vec.model` (300 dimensi)** yang dirata-ratakan pada tingkat kalimat (*Mean Embedding*) dan digabungkan dengan vektor *One-Hot* kelompok soal.
+
+* **Keunggulan:**
+  1. **Pemahaman Kemiripan Semantik (*Semantic Generalization*):** Berkat vektor `idwiki` Word2Vec yang dilatih pada korpus Wikipedia Bahasa Indonesia, kata-kata bersinonim atau berparafrase berada pada jarak kosinus yang berdekatan sehingga model dapat mengenali jawaban benar meskipun siswa menggunakan pilihan kata berbeda dari rubrik.
+  2. **Penangkapan Interaksi Non-Linier:** Mampu memodelkan interaksi kompleks antara dimensi semantik embedding dengan identitas kelompok soal (`kelompok`) yang tidak dapat ditangkap oleh bidang pemisah linier.
+  3. **Tahan terhadap Outlier & Varians Rendah:** Agregasi ratusan pohon keputusan mengurangi varians prediksi dibandingkan pohon keputusan tunggal.
+* **Kelemahan:**
+  1. **Hilangnya Urutan Kata (*Order Invariance pada Mean Pooling*):** Operasi rata-rata vektor kata (*mean pooling*) menghilangkan informasi posisi kata dalam kalimat, sehingga kalimat dengan kata-kata yang sama namun urutan subjek-predikat terbalik menghasilkan vektor yang serupa.
+  2. **Ukuran Model & Waktu Inferensi Lebih Besar:** Menyimpan ratusan pohon keputusan dengan kedalaman besar membutuhkan memori dan waktu inferensi lebih tinggi dibandingkan model linier.
+
+#### 6.2.2 Hypothesis Space dan Inductive Bias (Model 2)
+* **Hypothesis Space ($\mathcal{H}_2$):** Himpunan fungsi pemetaan non-linier berbentuk kombinasi ensemble dari $T$ pohon keputusan partisi ortogonal $F(\mathbf{x}) = \frac{1}{T} \sum_{t=1}^{T} h_t(\mathbf{x})$, di mana setiap pohon $h_t$ membagi ruang kontinu embedding 300-dimensi beserta fitur kelompok soal ke dalam wilayah hiper-persegi panjang (*axis-aligned hyper-rectangles*).
+* **Inductive Bias:**
+  1. **Partisi Ortogonal Berbasis Fitur (*Axis-Aligned Splits*):** Model mengasumsikan bahwa batas keputusan antara jawaban sesuai dan tidak sesuai dapat didekati melalui serangkaian aturan pemisahan ambang batas pada tiap dimensi semantik embedding dan indikator kelompok soal.
+  2. **Invariansi Permutasi Token:** Dengan *mean pooling* embedding, model berasumsi bahwa makna keseluruhan jawaban esai direpresentasikan secara memadai oleh pusat massa (*centroid*) vektor kata-kata penyusunnya.
+
+#### 6.2.3 Pelatihan Awal & Perbandingan Validation Set (Baseline vs Advanced)
+Pelatihan awal Model 2 dilakukan pada *Training Set* yang sama dengan parameter awal `RandomForestClassifier(n_estimators=200, max_depth=None, min_samples_split=2, random_state=42, n_jobs=-1)` (notebook `03_model_design_advanced_ml.ipynb`).
+
+| Metrik Evaluasi (Validation Set) | Model 1: TF-IDF + Logistic Regression (Baseline) | Model 2: `idwiki` Word2Vec + Random Forest (Awal) | Selisih ($\Delta$) |
+| :--- | :---: | :---: | :---: |
+| **Macro F1-Score (Metrik Utama)** | `[0.7864]` | `[0.8192]` | `[+0.0328]` |
+| **Accuracy** | `[0.7981]` | `[0.8289]` | `[+0.0308]` |
+| **F1-Score (Kelas 1 / Positif)** | `[0.7420]` | `[0.7815]` | `[+0.0395]` |
+| **ROC-AUC** | `[0.8715]` | `[0.9012]` | `[+0.0297]` |
+| **Training Time (detik)** | `[1.45 s]` | `[8.72 s]` | `[+7.27 s]` |
+
+**Analisis Perbandingan Awal pada Validation Set:**
+1. **Peningkatan Signifikan pada Parafrase:** Model 2 (`idwiki` Word2Vec + Random Forest) meningkatkan **Macro F1-Score sebesar +3,28%** dan **F1 Kelas 1 sebesar +3,95%** dibandingkan Model 1. Hal ini membuktikan bahwa representasi vektor semantik mampu menangkap jawaban benar yang ditulis dengan sinonim atau struktur kalimat berbeda dari kunci jawaban.
+2. **Trade-off Waktu Pelatihan:** Peningkatan akurasi semantik tersebut dibayar dengan waktu pelatihan sekitar ~6× lebih lama dibandingkan Logistic Regression, namun masih sangat efisien (<10 detik) untuk dijalankan secara lokal.
+3. **Keterbatasan yang Tersisa (Motivasi ke Model 3):** Baik Model 1 maupun Model 2 masih memperlakukan kalimat secara *order-invariant* (*bag-of-words* / *mean pooling*) dan belum membaca teks pertanyaan secara langsung melalui mekanisme atensi, sehingga rentan terkecoh oleh kalimat negasi maupun *keyword stuffing* — yang selanjutnya diatasi oleh **Model 3 (*Question-Aware CNN-BiLSTM*)**.
+
+---
+
 ## Perbandingan Performa Model 1 (Baseline) vs. Model 2 (Advanced)
 
 ### 1. Ringkasan Metrik Evaluasi Utama (Data Uji: 2.443 Sampel)

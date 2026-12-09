@@ -202,6 +202,105 @@ def build_dl_embedding_matrix(raw_vectors, full_word_to_idx, sorted_vocab=None):
         word_to_pad_idx = {w: idx + 1 for w, idx in full_word_to_idx.items()}
     return emb_matrix, word_to_pad_idx
 
+
+def load_all_rubrics():
+    rubrics = dict(DEFAULT_UKARA_RUBRICS)
+    if os.path.exists(CUSTOM_RUBRIC_PATH):
+        with open(CUSTOM_RUBRIC_PATH, "r", encoding="utf-8") as f:
+            rubrics.update(json.load(f))
+    return rubrics
+
+
+# ==========================================================
+# 3. FUNGSI AUGMENTASI & RETRAINING SATU KLIK
+# ==========================================================
+def get_synonym_w2v(word, top_vectors):
+    w_idx = bundle_ml["word_to_idx"].get(word, -1)
+    if w_idx < 0 or w_idx >= len(top_vectors):
+        return word
+    vec = top_vectors[w_idx]
+    sims = np.dot(top_vectors, vec)
+    top_indices = np.argsort(sims)[::-1][1:4]
+    candidates = [idx_to_word[i] for i in top_indices if sims[i] > 0.65 and idx_to_word[i].isalpha()]
+    return random.choice(candidates) if candidates else word
+
+
+def augment_seed_examples(seed_rows, n_aug=14):
+    random.seed(42)
+    top_limit = min(25000, len(raw_vectors))
+    top_vectors = np.array(raw_vectors[:top_limit], dtype=np.float32)
+    norms = np.linalg.norm(top_vectors, axis=1, keepdims=True)
+    norms[norms == 0] = 1.0
+    top_vectors = top_vectors / norms
+
+    expanded = []
+    for row in seed_rows:
+        base_text = row["teks"].strip()
+        if not base_text:
+            continue
+        words = base_text.lower().split()
+        variants = {base_text}
+        for _ in range(n_aug):
+            new_w = words.copy()
+            op = random.choice(["synonym", "swap", "drop"])
+            if op == "synonym" and len(new_w) >= 3:
+                idx = random.randint(0, len(new_w) - 1)
+                new_w[idx] = get_synonym_w2v(new_w[idx], top_vectors)
+            elif op == "swap" and len(new_w) >= 3:
+                idx = random.randint(0, len(new_w) - 2)
+                new_w[idx], new_w[idx + 1] = new_w[idx + 1], new_w[idx]
+            elif op == "drop" and len(new_w) >= 5:
+                new_w.pop(random.randint(0, len(new_w) - 1))
+            variants.add(" ".join(new_w))
+        for v in variants:
+            expanded.append({"kelompok": str(row["kelompok"]).strip(), "teks": v, "label": int(row["label"])})
+    return pd.DataFrame(expanded)
+
+# Kata negasi & kausalitas wajib dipertahankan agar makna kalimat tidak terbalik
+CRITICAL_LOGIC_WORDS = {
+    "tidak", "tak", "bukan", "tanpa", "belum", "jangan", "bukanlah", "tidaklah",
+    "karena", "sebab", "akibat", "sehingga", "maka", "namun", "tetapi", "sedangkan",
+    "melainkan", "kecuali", "hanya", "semua", "bisa", "dapat", "gagal", "berhasil"
+}
+
+def get_active_stopwords():
+    return set(bundle_ml["stopwords"]) - CRITICAL_LOGIC_WORDS
+
+
+def generate_hard_negatives(df_base, rubric_map):
+    """Membuat sampel jebakan proporsional agar model tetap adil pada jawaban benar."""
+    rng = random.Random(42)
+    hard_rows = []
+    neg_inserts = ["tidak", "bukan", "tanpa"]
+
+    for grp, grp_df in df_base.groupby("kelompok"):
+        pos_texts = grp_df[grp_df["label"] == 1]["teks"].tolist()
+        if not pos_texts:
+            continue
+
+        # 1. Jebakan Negasi (15 sampel per kelompok)
+        for txt in rng.sample(pos_texts, min(15, len(pos_texts))):
+            words = str(txt).split()
+            if len(words) >= 3:
+                pos_idx = rng.randint(1, min(4, len(words) - 1))
+                words.insert(pos_idx, rng.choice(neg_inserts))
+                hard_rows.append({"kelompok": grp, "teks": " ".join(words), "label": 0})
+
+        # 2. Jebakan Keyword Stuffing Acak (10 sampel per kelompok)
+        for txt in rng.sample(pos_texts, min(10, len(pos_texts))):
+            words = [w for w in re.sub(r"[^a-z\s]", " ", str(txt).lower()).split() if len(w) > 3]
+            if len(words) >= 5:
+                rng.shuffle(words)
+                hard_rows.append({"kelompok": grp, "teks": " ".join(words[:7]), "label": 0})
+
+        # 3. Jebakan Copy-Paste Soal Mentah (5 sampel per kelompok)
+        q_text = rubric_map.get(str(grp), {}).get("pertanyaan", "")
+        if q_text.strip():
+            for _ in range(5):
+                hard_rows.append({"kelompok": grp, "teks": q_text.strip(), "label": 0})
+
+    return pd.DataFrame(hard_rows)
+
 def retrain_both_models(progress_bar, status_text):
     t_total = time.time()
     stopwords = bundle_ml["stopwords"]
@@ -378,171 +477,6 @@ def retrain_both_models(progress_bar, status_text):
     }, "best_dl_cnn_bilstm.pt")
 
     return len(df_all), len(new_categories), time.time() - t_total
-
-@st.cache_resource
-def load_resources():
-    global bundle_ml, ckpt, raw_vectors  # Pastikan global agar terbaca oleh retrain_both_models
-
-    # JIKA FILE MODEL BELUM ADA (Misal baru deploy di Streamlit Cloud)
-    if not (os.path.exists("esai_w2v_bundle.joblib") and os.path.exists("best_dl_cnn_bilstm.pt")):
-        from sklearn.feature_extraction.text import TfidfVectorizer
-        from sklearn.decomposition import TruncatedSVD
-        
-        # 1. Buat vektor kata ringan pengganti idwiki_word2vec dari dataset.csv
-        df_init = pd.read_csv("dataset.csv", sep=None, engine="python").dropna(subset=["teks"])
-        vec = TfidfVectorizer(min_df=2, max_features=12000).fit(df_init["teks"].astype(str).str.lower())
-        raw_vectors = TruncatedSVD(n_components=100, random_state=42).fit_transform(
-            vec.transform(df_init["teks"].astype(str).str.lower()).T
-        ).astype(np.float32)
-        
-        # 2. Siapkan stopwords & dictionary awal
-        sw = set(open("stopword_list.txt").read().splitlines()) if os.path.exists("stopword_list.txt") else set()
-        bundle_ml = {
-            "stopwords": sw,
-            "word_to_idx": vec.vocabulary_,
-            "vector_size": 100,
-            "classifier": None
-        }
-        ckpt = {"max_len": 80, "dropout_rate": 0.35}
-        
-        # 3. Buat dummy progress bar agar tidak error saat dipanggil tanpa UI
-        class DummyUI:
-            def progress(self, val): pass
-            def info(self, msg): pass
-            
-        # 4. Jalankan fungsi retrain asli milikmu untuk men-generate .joblib & .pt!
-        retrain_both_models(DummyUI(), DummyUI())
-
-    bundle_ml = joblib.load("esai_w2v_bundle.joblib")
-    raw_vectors = np.load("idwiki_word2vec.model.wv.vectors.npy", mmap_mode="r")
-
-    full_word_to_idx = bundle_ml["word_to_idx"]
-    idx_to_word = {idx: w for w, idx in full_word_to_idx.items()}
-    vocab_list = list(full_word_to_idx.keys())
-
-    ckpt = torch.load("best_dl_cnn_bilstm.pt", map_location="cpu")
-    sorted_vocab = ckpt.get("sorted_vocab", None)
-    emb_matrix, word_to_pad_idx = build_dl_embedding_matrix(raw_vectors, full_word_to_idx, sorted_vocab)
-
-    model_dl = QuestionAwareCNNBiLSTM(
-        emb_matrix,
-        len(ckpt["kelompok_categories"]),
-        dropout_rate=ckpt["dropout_rate"]
-    )
-    is_qa_ready = True
-    try:
-        model_dl.load_state_dict(ckpt["model_state_dict"])
-    except RuntimeError:
-        # Checkpoint masih menggunakan arsitektur lama; perlu 1x klik Retraining di Tab 2
-        is_qa_ready = False
-
-    model_dl.eval()
-    return bundle_ml, raw_vectors, emb_matrix, model_dl, ckpt, word_to_pad_idx, vocab_list, idx_to_word, is_qa_ready
-
-
-(
-    bundle_ml, raw_vectors, emb_matrix,
-    model_dl, ckpt, word_to_pad_idx, vocab_list, idx_to_word, is_qa_ready
-) = load_resources()
-
-
-def load_all_rubrics():
-    rubrics = dict(DEFAULT_UKARA_RUBRICS)
-    if os.path.exists(CUSTOM_RUBRIC_PATH):
-        with open(CUSTOM_RUBRIC_PATH, "r", encoding="utf-8") as f:
-            rubrics.update(json.load(f))
-    return rubrics
-
-
-# ==========================================================
-# 3. FUNGSI AUGMENTASI & RETRAINING SATU KLIK
-# ==========================================================
-def get_synonym_w2v(word, top_vectors):
-    w_idx = bundle_ml["word_to_idx"].get(word, -1)
-    if w_idx < 0 or w_idx >= len(top_vectors):
-        return word
-    vec = top_vectors[w_idx]
-    sims = np.dot(top_vectors, vec)
-    top_indices = np.argsort(sims)[::-1][1:4]
-    candidates = [idx_to_word[i] for i in top_indices if sims[i] > 0.65 and idx_to_word[i].isalpha()]
-    return random.choice(candidates) if candidates else word
-
-
-def augment_seed_examples(seed_rows, n_aug=14):
-    random.seed(42)
-    top_limit = min(25000, len(raw_vectors))
-    top_vectors = np.array(raw_vectors[:top_limit], dtype=np.float32)
-    norms = np.linalg.norm(top_vectors, axis=1, keepdims=True)
-    norms[norms == 0] = 1.0
-    top_vectors = top_vectors / norms
-
-    expanded = []
-    for row in seed_rows:
-        base_text = row["teks"].strip()
-        if not base_text:
-            continue
-        words = base_text.lower().split()
-        variants = {base_text}
-        for _ in range(n_aug):
-            new_w = words.copy()
-            op = random.choice(["synonym", "swap", "drop"])
-            if op == "synonym" and len(new_w) >= 3:
-                idx = random.randint(0, len(new_w) - 1)
-                new_w[idx] = get_synonym_w2v(new_w[idx], top_vectors)
-            elif op == "swap" and len(new_w) >= 3:
-                idx = random.randint(0, len(new_w) - 2)
-                new_w[idx], new_w[idx + 1] = new_w[idx + 1], new_w[idx]
-            elif op == "drop" and len(new_w) >= 5:
-                new_w.pop(random.randint(0, len(new_w) - 1))
-            variants.add(" ".join(new_w))
-        for v in variants:
-            expanded.append({"kelompok": str(row["kelompok"]).strip(), "teks": v, "label": int(row["label"])})
-    return pd.DataFrame(expanded)
-
-# Kata negasi & kausalitas wajib dipertahankan agar makna kalimat tidak terbalik
-CRITICAL_LOGIC_WORDS = {
-    "tidak", "tak", "bukan", "tanpa", "belum", "jangan", "bukanlah", "tidaklah",
-    "karena", "sebab", "akibat", "sehingga", "maka", "namun", "tetapi", "sedangkan",
-    "melainkan", "kecuali", "hanya", "semua", "bisa", "dapat", "gagal", "berhasil"
-}
-
-def get_active_stopwords():
-    return set(bundle_ml["stopwords"]) - CRITICAL_LOGIC_WORDS
-
-
-def generate_hard_negatives(df_base, rubric_map):
-    """Membuat sampel jebakan proporsional agar model tetap adil pada jawaban benar."""
-    rng = random.Random(42)
-    hard_rows = []
-    neg_inserts = ["tidak", "bukan", "tanpa"]
-
-    for grp, grp_df in df_base.groupby("kelompok"):
-        pos_texts = grp_df[grp_df["label"] == 1]["teks"].tolist()
-        if not pos_texts:
-            continue
-
-        # 1. Jebakan Negasi (15 sampel per kelompok)
-        for txt in rng.sample(pos_texts, min(15, len(pos_texts))):
-            words = str(txt).split()
-            if len(words) >= 3:
-                pos_idx = rng.randint(1, min(4, len(words) - 1))
-                words.insert(pos_idx, rng.choice(neg_inserts))
-                hard_rows.append({"kelompok": grp, "teks": " ".join(words), "label": 0})
-
-        # 2. Jebakan Keyword Stuffing Acak (10 sampel per kelompok)
-        for txt in rng.sample(pos_texts, min(10, len(pos_texts))):
-            words = [w for w in re.sub(r"[^a-z\s]", " ", str(txt).lower()).split() if len(w) > 3]
-            if len(words) >= 5:
-                rng.shuffle(words)
-                hard_rows.append({"kelompok": grp, "teks": " ".join(words[:7]), "label": 0})
-
-        # 3. Jebakan Copy-Paste Soal Mentah (5 sampel per kelompok)
-        q_text = rubric_map.get(str(grp), {}).get("pertanyaan", "")
-        if q_text.strip():
-            for _ in range(5):
-                hard_rows.append({"kelompok": grp, "teks": q_text.strip(), "label": 0})
-
-    return pd.DataFrame(hard_rows)
 
 
 # ==========================================================
@@ -757,6 +691,72 @@ def apply_linguistic_sanity_guard(prob_dl, essay_tokens, question_text):
         if overlap >= 0.90 and len(essay_tokens) <= len(q_tokens) + 1:
             return prob_dl * 0.30
     return prob_dl
+
+@st.cache_resource
+def load_resources():
+    global bundle_ml, ckpt, raw_vectors  # Pastikan global agar terbaca oleh retrain_both_models
+
+    # JIKA FILE MODEL BELUM ADA (Misal baru deploy di Streamlit Cloud)
+    if not (os.path.exists("esai_w2v_bundle.joblib") and os.path.exists("best_dl_cnn_bilstm.pt")):
+        from sklearn.feature_extraction.text import TfidfVectorizer
+        from sklearn.decomposition import TruncatedSVD
+        
+        # 1. Buat vektor kata ringan pengganti idwiki_word2vec dari dataset.csv
+        df_init = pd.read_csv("dataset.csv", sep=None, engine="python").dropna(subset=["teks"])
+        vec = TfidfVectorizer(min_df=2, max_features=12000).fit(df_init["teks"].astype(str).str.lower())
+        raw_vectors = TruncatedSVD(n_components=100, random_state=42).fit_transform(
+            vec.transform(df_init["teks"].astype(str).str.lower()).T
+        ).astype(np.float32)
+        
+        # 2. Siapkan stopwords & dictionary awal
+        sw = set(open("stopword_list.txt").read().splitlines()) if os.path.exists("stopword_list.txt") else set()
+        bundle_ml = {
+            "stopwords": sw,
+            "word_to_idx": vec.vocabulary_,
+            "vector_size": 100,
+            "classifier": None
+        }
+        ckpt = {"max_len": 80, "dropout_rate": 0.35}
+        
+        # 3. Buat dummy progress bar agar tidak error saat dipanggil tanpa UI
+        class DummyUI:
+            def progress(self, val): pass
+            def info(self, msg): pass
+            
+        # 4. Jalankan fungsi retrain asli milikmu untuk men-generate .joblib & .pt!
+        retrain_both_models(DummyUI(), DummyUI())
+
+    bundle_ml = joblib.load("esai_w2v_bundle.joblib")
+    raw_vectors = np.load("idwiki_word2vec.model.wv.vectors.npy", mmap_mode="r")
+
+    full_word_to_idx = bundle_ml["word_to_idx"]
+    idx_to_word = {idx: w for w, idx in full_word_to_idx.items()}
+    vocab_list = list(full_word_to_idx.keys())
+
+    ckpt = torch.load("best_dl_cnn_bilstm.pt", map_location="cpu")
+    sorted_vocab = ckpt.get("sorted_vocab", None)
+    emb_matrix, word_to_pad_idx = build_dl_embedding_matrix(raw_vectors, full_word_to_idx, sorted_vocab)
+
+    model_dl = QuestionAwareCNNBiLSTM(
+        emb_matrix,
+        len(ckpt["kelompok_categories"]),
+        dropout_rate=ckpt["dropout_rate"]
+    )
+    is_qa_ready = True
+    try:
+        model_dl.load_state_dict(ckpt["model_state_dict"])
+    except RuntimeError:
+        # Checkpoint masih menggunakan arsitektur lama; perlu 1x klik Retraining di Tab 2
+        is_qa_ready = False
+
+    model_dl.eval()
+    return bundle_ml, raw_vectors, emb_matrix, model_dl, ckpt, word_to_pad_idx, vocab_list, idx_to_word, is_qa_ready
+
+
+(
+    bundle_ml, raw_vectors, emb_matrix,
+    model_dl, ckpt, word_to_pad_idx, vocab_list, idx_to_word, is_qa_ready
+) = load_resources()
 
 # ==========================================================
 # 5. UI STREAMLIT: TAB PENILAIAN & TAB RETRAINING SATU KLIK

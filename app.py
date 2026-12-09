@@ -697,7 +697,8 @@ def load_resources():
     global bundle_ml, ckpt, raw_vectors  # Pastikan global agar terbaca oleh retrain_both_models
 
     # JIKA FILE MODEL BELUM ADA (Misal baru deploy di Streamlit Cloud)
-    if not (os.path.exists("esai_w2v_bundle.joblib") and os.path.exists("best_dl_cnn_bilstm.pt")):
+    has_vectors = os.path.exists("idwiki_word2vec.model.wv.vectors.npy") or os.path.exists("cloud_vectors.npy")
+    if not (os.path.exists("esai_w2v_bundle.joblib") and os.path.exists("best_dl_cnn_bilstm.pt") and has_vectors):
         from sklearn.feature_extraction.text import TfidfVectorizer
         from sklearn.decomposition import TruncatedSV
         

@@ -700,6 +700,8 @@ def load_resources():
     if not (os.path.exists("esai_w2v_bundle.joblib") and os.path.exists("best_dl_cnn_bilstm.pt")):
         from sklearn.feature_extraction.text import TfidfVectorizer
         from sklearn.decomposition import TruncatedSVD
+
+        np.save("cloud_vectors.npy", raw_vectors)
         
         # 1. Buat vektor kata ringan pengganti idwiki_word2vec dari dataset.csv
         df_init = pd.read_csv("dataset.csv", sep=None, engine="python").dropna(subset=["teks"])
@@ -727,8 +729,8 @@ def load_resources():
         retrain_both_models(DummyUI(), DummyUI())
 
     bundle_ml = joblib.load("esai_w2v_bundle.joblib")
-    raw_vectors = np.load("idwiki_word2vec.model.wv.vectors.npy", mmap_mode="r")
-
+    vec_file = "idwiki_word2vec.model.wv.vectors.npy" if os.path.exists("idwiki_word2vec.model.wv.vectors.npy") else "cloud_vectors.npy"
+    raw_vectors = np.load(vec_file, mmap_mode="r")
     full_word_to_idx = bundle_ml["word_to_idx"]
     idx_to_word = {idx: w for w, idx in full_word_to_idx.items()}
     vocab_list = list(full_word_to_idx.keys())

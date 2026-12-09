@@ -12,11 +12,15 @@ import torch
 import torch.nn as nn
 from torch.utils.data import TensorDataset, DataLoader
 from sklearn.ensemble import RandomForestClassifier
+from sklearn.feature_extraction.text import TfidfVectorizer
+from sklearn.decomposition import TruncatedSVD
 
 st.set_page_config(page_title="AES Bahasa Indonesia - Question-Aware & Retrainable", layout="wide")
 
+
 import base64
 from pathlib import Path
+
 
 def img_to_base64(image_path: str) -> str:
     path = Path(image_path)
@@ -201,6 +205,38 @@ def build_dl_embedding_matrix(raw_vectors, full_word_to_idx, sorted_vocab=None):
 
 @st.cache_resource
 def load_resources():
+    global bundle_ml, ckpt, raw_vectors  # Pastikan global agar terbaca oleh retrain_both_models
+
+    # JIKA FILE MODEL BELUM ADA (Misal baru deploy di Streamlit Cloud)
+    if not (os.path.exists("esai_w2v_bundle.joblib") and os.path.exists("best_dl_cnn_bilstm.pt")):
+        from sklearn.feature_extraction.text import TfidfVectorizer
+        from sklearn.decomposition import TruncatedSVD
+        
+        # 1. Buat vektor kata ringan pengganti idwiki_word2vec dari dataset.csv
+        df_init = pd.read_csv("dataset.csv", sep=None, engine="python").dropna(subset=["teks"])
+        vec = TfidfVectorizer(min_df=2, max_features=12000).fit(df_init["teks"].astype(str).str.lower())
+        raw_vectors = TruncatedSVD(n_components=100, random_state=42).fit_transform(
+            vec.transform(df_init["teks"].astype(str).str.lower()).T
+        ).astype(np.float32)
+        
+        # 2. Siapkan stopwords & dictionary awal
+        sw = set(open("stopword_list.txt").read().splitlines()) if os.path.exists("stopword_list.txt") else set()
+        bundle_ml = {
+            "stopwords": sw,
+            "word_to_idx": vec.vocabulary_,
+            "vector_size": 100,
+            "classifier": None
+        }
+        ckpt = {"max_len": 80, "dropout_rate": 0.35}
+        
+        # 3. Buat dummy progress bar agar tidak error saat dipanggil tanpa UI
+        class DummyUI:
+            def progress(self, val): pass
+            def info(self, msg): pass
+            
+        # 4. Jalankan fungsi retrain asli milikmu untuk men-generate .joblib & .pt!
+        retrain_both_models(DummyUI(), DummyUI())
+
     bundle_ml = joblib.load("esai_w2v_bundle.joblib")
     raw_vectors = np.load("idwiki_word2vec.model.wv.vectors.npy", mmap_mode="r")
 

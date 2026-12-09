@@ -1,0 +1,24 @@
+# Virtual Environment
+.venv/
+venv/
+env/
+
+# Python Cache & Jupyter Checkpoints
+__pycache__/
+*.py[cod]
+.ipynb_checkpoints/
+
+# Large Model Artifacts & Pretrained Vectors (Exceeds GitHub 100MB limit)
+*.pt
+*.pth
+*.joblib
+*.model
+*.model.wv.vectors.npy
+*.model.syn1neg.npy
+
+# OS / IDE
+.vscode/
+.DS_Store
+Thumbs.db
+*.zip
+*.npy

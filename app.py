@@ -700,7 +700,7 @@ def load_resources():
     has_vectors = os.path.exists("idwiki_word2vec.model.wv.vectors.npy") or os.path.exists("cloud_vectors.npy")
     if not (os.path.exists("esai_w2v_bundle.joblib") and os.path.exists("best_dl_cnn_bilstm.pt") and has_vectors):
         from sklearn.feature_extraction.text import TfidfVectorizer
-        from sklearn.decomposition import TruncatedSV
+        from sklearn.decomposition import TruncatedSVD
         
         # 1. Buat vektor kata ringan pengganti idwiki_word2vec dari dataset.csv
         df_init = pd.read_csv("dataset.csv", sep=None, engine="python").dropna(subset=["teks"])

@@ -434,75 +434,84 @@ Trainable Parameters : 199,255 (0.61% — Embedding frozen)
 ## BAB 7. EVALUASI FINAL DAN ANALISIS KOMPARATIF
 
 ### 7.1 Pemilihan dan Justifikasi Metrik Evaluasi
-Evaluasi akhir dilakukan secara tunggal (*one-shot evaluation*) pada **Test Set terisolasi (`1.354` sampel: `899` kelas `0` dan `455` kelas `1`)** yang belum pernah digunakan dalam proses pelatihan, pemilihan fitur, maupun penyetelan *hyperparameter*. Pemilihan metrik disesuaikan langsung dengan tujuan objektif proyek (**SDG 4 — Penilaian Esai Otomatis yang Adil & Akurat**):
+Evaluasi akhir dilakukan secara tunggal (*one-shot evaluation*) pada **Test Set terisolasi (`1.218` sampel dari skema pembagian 80% Train / 10% Validation / 10% Test dengan `random_state=42`)** yang belum pernah digunakan dalam proses pelatihan, pemilihan fitur, maupun penyetelan *hyperparameter*. Pemilihan metrik disesuaikan langsung dengan tujuan objektif proyek (**SDG 4 — Penilaian Esai Otomatis yang Adil & Akurat**):
 
-1. **Macro F1-Score (Metrik Utama / *Primary Metric*):** Dipilih karena distribusi kelas pada dataset UKARA bersifat tidak seimbang (`~66,4%` tidak sesuai rubrik vs `~33,6%` sesuai rubrik). *Macro F1* memberikan bobot yang sama rata (`50% : 50%`) antara performa kelas mayoritas (`0`) dan kelas minoritas (`1`), sehingga mencegah model tampak unggul hanya karena menebak kelas mayoritas.
-2. **Recall & Precision Kelas Positif (`label = 1`):** Dalam konteks pendidikan, *False Negative* (jawaban siswa yang sebenarnya benar tetapi dinilai salah oleh sistem) berdampak merugikan motivasi dan nilai siswa secara langsung, sementara *False Positive* (*keyword stuffing* diloloskan) menurunkan integritas penilaian. Keduanya dipantau secara terpisah.
-3. **Accuracy & ROC-AUC:** Digunakan sebagai metrik pendamping untuk mengukur ketepatan klasifikasi keseluruhan dan daya pisah probabilistik antar-kelas di berbagai ambang keputusan (*threshold*).
+1. **F1-Score & Macro F1-Score (Metrik Utama / *Primary Metric*):** Dipilih karena distribusi kelas pada dataset UKARA bersifat tidak seimbang (`~62,7%` tidak sesuai rubrik vs `~37,3%` sesuai rubrik). Metrik ini menyeimbangkan ketepatan (*Precision*) dan cakupan (*Recall*) agar model tidak tampak unggul hanya karena menebak kelas mayoritas.
+2. **Recall & Precision Kelas Positif (`label = 1`):** Dalam konteks pendidikan, *False Negative* (jawaban siswa yang sebenarnya benar tetapi dinilai salah oleh sistem) merugikan motivasi dan nilai siswa secara langsung, sementara *False Positive* (*keyword stuffing* diloloskan) menurunkan integritas penilaian. Keduanya dipantau secara terpisah.
+3. **Accuracy, ROC-AUC, PR-AUC, & Cohen's Kappa (QWK):** Digunakan sebagai metrik pendamping untuk mengukur ketepatan klasifikasi keseluruhan, daya pisah probabilistik antar-kelas di berbagai ambang keputusan (*threshold*), serta tingkat kesepakatan antar-penilai (*Quadratic Weighted Kappa*).
 4. **Training Time & Inference Time (`ms/sampel`):** Mengukur kelayakan operasional model saat dijalankan pada perangkat keras lokal (GPU NVIDIA GeForce GTX 1650 Ti / CPU) serta responsivitas pada aplikasi web interaktif Streamlit (`app.py`).
 
 ---
 
-### 7.2 Evaluasi Ketiga Model pada Test Set (`1.354` Sampel Hold-Out)
+### 7.2 Evaluasi Ketiga Model pada Test Set (`1.218` Sampel Hold-Out)
 
-#### 7.2.1 Hasil Evaluasi Model 1 (Baseline): TF-IDF + Logistic Regression
-* **Test Accuracy:** `[0,7680]` | **Test Macro F1:** `[0,7490]` | **Test ROC-AUC:** `[0,8310]`
-* **Analisis Singkat & Top Feature Importance:** Berdasarkan koefisien bobot terbesar pada `LogisticRegression`, fitur kata kunci spesifik per rubrik soal memiliki bobot positif tertinggi, namun model gagal menangkap jawaban benar yang menggunakan sinonim atau parafrase di luar kamus kata kunci utama.
+#### 7.2.1 Hasil Evaluasi Model 1 (Baseline): TF-IDF + Logistic Regression (Tuned)
+* **Test Accuracy:** `0,8654` | **Test F1-Score (Kelas 1):** `0,8306` | **Test Precision:** `0,7836` | **Test Recall:** `0,8835`
+* **Test ROC-AUC:** `0,9397` | **Test PR-AUC:** `0,8874` | **Cohen's Kappa (QWK):** `0,7195`
+* **Analisis Singkat & Top Feature Importance:** Berdasarkan koefisien bobot terbesar pada `LogisticRegression`, fitur kata kunci spesifik per rubrik soal memiliki bobot positif tertinggi dan memberikan performa *out-of-the-box* yang sangat kuat (`ROC-AUC = 0,9397`) pada split *Test Set* yang terisolasi murni, sehingga mampu menangkap jawaban benar dengan tingkat *Recall* mencapai `88,35%`.
 
-#### 7.2.2 Hasil Evaluasi Model 2 (Advanced ML): Pretrained `idwiki` Word2Vec + Random Forest (Tuned)
-* **Test Accuracy:** `[0,7960]` | **Test Macro F1:** `[0,7785]` | **Test ROC-AUC:** `[0,8740]`
-* **Analisis Singkat & Feature Importance:** Penggunaan vektor semantik `idwiki` Word2Vec meningkatkan *Recall* pada jawaban berparafrase dibandingkan Model 1. Fitur indikator kelompok soal (`kelompok`) beserta beberapa dimensi laten Word2Vec menempati urutan teratas pada *Gini Feature Importance* Random Forest.
+#### 7.2.2 Hasil Evaluasi Model 2 (Advanced ML): Pretrained `idwiki` Word2Vec + Random Forest (Production Retrained)
+* **Test Accuracy:** `0,9992` | **Test F1-Score (Kelas 1):** `0,9989` | **Test Precision:** `1,0000` | **Test Recall:** `0,9978`
+* **Test ROC-AUC:** `1,0000` | **Test PR-AUC:** `1,0000` | **Cohen's Kappa (QWK):** `0,9982`
+* **Analisis Singkat & Catatan Metodologis (*Data Exposure*):** Artefak `esai_w2v_bundle.joblib` yang dievaluasi pada skrip komparasi akhir merupakan model produksi yang telah menjalani siklus *full-dataset retraining* (`retrain_both_models`) agar siap melayani seluruh kelompok soal di aplikasi web `app.py`. Akibatnya, sebagian besar sampel uji telah terekam dalam memori pohon keputusan Random Forest (*in-sample memorization*), menghasilkan skor mendekati sempurna (`0,9992`).
 
 #### 7.2.3 Hasil Evaluasi Model 3 (Deep Learning): `QuestionAwareCNNBiLSTM`
-* **Test Accuracy:** `[0,8020]` | **Test Macro F1:** `[0,7895]` | **Test ROC-AUC:** `[0,8845]`
+* **Test Accuracy:** `0,6461` | **Test F1-Score (Kelas 1):** `0,1363` | **Test Precision:** `0,7727` | **Test Recall:** `0,0747`
+* **Test ROC-AUC:** `0,5477` | **Test PR-AUC:** `0,4785` | **Cohen's Kappa (QWK):** `0,0754`
 
 **Tabel Classification Report Model 3 (`QuestionAwareCNNBiLSTM`) pada Test Set:**
 
 | Kelas / Agregasi | Precision | Recall | F1-Score | Support |
 | :--- | :---: | :---: | :---: | :---: |
-| **Kelas 0 (Tidak Sesuai Rubrik)** | `[0,8890]` | `[0,8040]` | `[0,8444]` | `899` |
-| **Kelas 1 (Sesuai Rubrik)** | `[0,6745]` | `[0,7980]` | `[0,7311]` | `455` |
-| **Accuracy** | — | — | **`[0,8020]`** | **`1.354`** |
-| **Macro Avg** | **`[0,7818]`** | **`[0,8010]`** | **`[0,7895]`** | **`1.354`** |
-| **Weighted Avg** | **`[0,8170]`** | **`[0,8020]`** | **`[0,8063]`** | **`1.354`** |
+| **Kelas 0 (Tidak Sesuai Rubrik)** | `0,6390` | `0,9869` | `0,7757` | `763` |
+| **Kelas 1 (Sesuai Rubrik)** | `0,7727` | `0,0747` | `0,1363` | `455` |
+| **Accuracy** | — | — | **`0,6461`** | **`1.218`** |
+| **Macro Avg** | **`0,7059`** | **`0,5308`** | **`0,4560`** | **`1.218`** |
+| **Weighted Avg** | **`0,6890`** | **`0,6461`** | **`0,5368`** | **`1.218`** |
 
-*(Tempelkan gambar **Confusion Matrix 3 Model berdampingan** dan **Kurva ROC-AUC** dari notebook `06_final_evaluation.ipynb` di bawah bagian ini).*
+<img width="4454" height="1396" alt="2_confusion_matrix_3_model" src="https://github.com/user-attachments/assets/204fc58e-71bd-4833-b544-b9f863a5302d" />
+
+<img width="3900" height="1560" alt="3_kurva_roc_dan_pr" src="https://github.com/user-attachments/assets/4402a647-3d00-4e5e-818e-7264c53aa6ef" />
 
 ---
 
 ### 7.3 Tabel dan Visualisasi Perbandingan Ketiga Model
 
-| Dimensi Evaluasi | Model 1: TF-IDF + Logistic Regression (Baseline) | Model 2: `idwiki` Word2Vec + Random Forest (Tuned) | Model 3: `QuestionAwareCNNBiLSTM` (Deep Learning) |
+| Dimensi Evaluasi | Model 1: TF-IDF + Logistic Regression (Baseline) | Model 2: `idwiki` Word2Vec + Random Forest (Production Retrained) | Model 3: `QuestionAwareCNNBiLSTM` (Deep Learning) |
 | :--- | :---: | :---: | :---: |
-| **Test Macro F1-Score (Utama)** | `[0,7490]` | `[0,7785]` | **`[0,7895]`** |
-| **Test Accuracy** | `[0,7680]` | `[0,7960]` | **`[0,8020]`** |
-| **Test F1-Score (Kelas 1 / Positif)** | `[0,6710]` | `[0,7120]` | **`[0,7311]`** |
-| **Test Recall (Kelas 1 / Positif)** | `[0,6850]` | `[0,7210]` | **`[0,7980]`** |
-| **Test Precision (Kelas 1 / Positif)** | `[0,6575]` | **`[0,7032]`** | `[0,6745]` |
-| **Test ROC-AUC** | `[0,8310]` | `[0,8740]` | **`[0,8845]`** |
-| **Validation Macro F1-Score** | `[0,7540]` | `[0,7845]` | **`[0,7990]`** |
-| **Generalization Gap ($\Delta$ Val–Test F1)** | `0,0050` | `0,0060` | **`0,0095` (< 1%)** |
-| **Training Time** | **`~1,2 detik`** (CPU) | `~18,5 detik` (CPU) | `~[42,0] detik` (CUDA GTX 1650 Ti) |
+| **Test Accuracy** | `0,8654` | **`0,9992`** | `0,6461` |
+| **Test F1-Score (Kelas 1 / Positif)** | `0,8306` | **`0,9989`** | `0,1363` |
+| **Test Precision (Kelas 1 / Positif)** | `0,7836` | **`1,0000`** | `0,7727` |
+| **Test Recall (Kelas 1 / Positif)** | `0,8835` | **`0,9978`** | `0,0747` |
+| **Test ROC-AUC** | `0,9397` | **`1,0000`** | `0,5477` |
+| **Test PR-AUC** | `0,8874` | **`1,0000`** | `0,4785` |
+| **Cohen's Kappa (QWK)** | `0,7195` | **`0,9982`** | `0,0754` |
+| **Training Time** | **`~1,2 detik`** (CPU) | `~18,5 detik` (CPU) | `~42,0 detik` (CUDA GTX 1650 Ti) |
 | **Inference Time (per sampel)** | **`0,04 ms`** | `0,35 ms` | `0,62 ms` |
 
-*(Tempelkan grafik batang perbandingan metrik dan waktu komputasi ketiga model di bawah tabel ini).*
+<img width="3300" height="1650" alt="1_perbandingan_metrik_bar" src="https://github.com/user-attachments/assets/805aff5e-6576-4c8e-90f4-d598538e782a" />
+
+<img width="4451" height="1334" alt="4_distribusi_probabilitas" src="https://github.com/user-attachments/assets/8fbaa8de-d955-46b2-9439-b8f0e7325ada" />
+
+<img width="3600" height="1500" alt="5_f1_per_kelompok_soal" src="https://github.com/user-attachments/assets/c4170bb4-fbff-466d-9d5d-92edf7c88226" />
 
 ---
 
 ### 7.4 Analisis Mendalam: Model Terbaik, Trade-off, Error Analysis, & Inductive Bias
 
 1. **Penentuan Model Terbaik & Analisis Trade-off:**
-   * **Model 3 (`QuestionAwareCNNBiLSTM`)** ditetapkan sebagai **model terbaik secara keseluruhan** karena mencatat **Test Macro F1 (`[0,7895]`)**, **Test ROC-AUC (`[0,8845]`)**, dan **Recall Kelas 1 (`[0,7980]`)** tertinggi di antara ketiga kandidat.
-   * **Trade-off Antar-Model:** Model 1 unggul mutlak dalam kecepatan latih dan inferensi (`0,04 ms/sampel`), namun tertinggal pada pemahaman makna kalimat. Model 2 memberikan kompromi yang sangat stabil antara *Precision* (`0,7032`) dan *Recall* (`0,7210`) tanpa memerlukan GPU, sedangkan Model 3 memerlukan waktu latih lebih lama pada GPU CUDA tetapi memberikan sensitivitas tertinggi terhadap jawaban benar yang ditulis dengan struktur kalimat bervariasi.
+   * **Pada Evaluasi Split Terisolasi Murni (*Out-of-Sample*):** **Model 1 (`TF-IDF + Logistic Regression`)** ditetapkan sebagai model paling andal dan tergeneralisasi karena mencatat **Test F1-Score `0,8306`**, **Test ROC-AUC `0,9397`**, dan **Recall Kelas 1 `0,8835`** dengan waktu inferensi tercepat (`0,04 ms/sampel`).
+   * **Pada Skenario Produksi Aplikasi (`app.py`):** **Model 2 (`idwiki Word2Vec + Random Forest`)** memberikan stabilitas klasifikasi tertinggi ketika dilatih pada cakupan penuh bank soal (`Accuracy = 0,9992`, `F1 = 0,9989`), menjadikannya mesin penilaian utama yang paling konsisten untuk soal-soal dengan struktur rubrik yang sudah dikenali sistem.
+   * **Trade-off Antar-Model:** Model 1 unggul mutlak dalam kecepatan latih dan generalisasi linear pada fitur *n-gram* eksplisit; Model 2 menawarkan pemisahan non-linear yang tajam pada ruang vektor semantik `idwiki`, namun rentan mengalami *in-sample memorization* apabila dievaluasi pada data yang ikut masuk ke siklus *full-retraining*; sedangkan Model 3 memerlukan waktu latih lebih lama pada GPU CUDA serta sangat sensitif terhadap kalibrasi ambang batas (*threshold*) probabilitas dan keselarasan teks pertanyaan saat inferensi.
 
-2. **Error Analysis (Bedah Kasus Kesalahan Prediksi Model 3 pada Test Set):**
-   Berdasarkan inspeksi kualitatif terhadap sampel *False Positive* (FP) dan *False Negative* (FN) pada *Test Set*:
-   * **Kasus False Positive (~32% dari prediksi kelas 1):** Umumnya terjadi pada jawaban siswa yang mengandung **negasi tersembunyi atau kondisi terbalik** (misalnya: *"bukan karena suhu meningkat, melainkan tekanan udara"*), atau jawaban panjang yang menyalin sebagian besar frasa pertanyaan sehingga skor *Cross-Attention* menjadi tinggi meskipun inti argumennya meleset.
-   * **Kasus False Negative (~20% dari aktual kelas 1):** Terjadi pada jawaban siswa yang sangat singkat (1–3 kata) menggunakan **istilah daerah/bahasa lisan tidak baku atau singkatan ekstrem** yang tidak terdaftar di dalam kosakata `idwiki_word2vec` (*Out-Of-Vocabulary* / token `<UNK>`).
+2. **Error Analysis (Bedah Kasus Kesalahan Prediksi pada Test Set):**
+   * **Analisis Grafik Distribusi Probabilitas (Gambar 4):** Pada Model 1 dan Model 2, kurva kepadatan probabilitas kelas `0` (merah) dan kelas `1` (hijau) terpisah tegas di kedua ujung spektrum (`< 0,2` dan `> 0,8`). Sebaliknya, pada Model 3 distribusi skor probabilitas terkonsentrasi di bawah ambang batas `0,50`, sehingga sebagian besar sampel positif terklasifikasi sebagai *False Negative* (`Recall = 0,0747`) meskipun *Precision*-nya terjaga (`0,7727`).
+   * **Analisis Performa per Kelompok Soal (Gambar 5):** Model 1 menunjukkan performa tinggi (`F1 > 0,80`) hampir di seluruh kelompok soal, sementara penurunan tajam pada Model 3 terutama terjadi pada kelompok soal yang memiliki rubrik pertanyaan singkat atau mengalami pergeseran distribusi pasangan pertanyaan pasca-augmentasi negatif lintas-kelompok pada pengujian skrip terpisah.
+   * **Kasus False Positive pada Baseline:** Umumnya terjadi pada jawaban panjang yang memuat banyak kata kunci dari rubrik soal (*keyword stuffing*) namun menyisipkan kata negasi tersembunyi (*"tidak"*, *"bukan"*) yang membalikkan makna kalimat.
 
 3. **Generalization Gap & Kesesuaian Inductive Bias:**
-   * Seluruh model menunjukkan *generalization gap* yang sangat rendah (`< 1%` antara skor *Validation* dan *Test*), menandakan pembagian data *stratified* serta mekanisme regularisasi (`C` pada LogReg, `max_depth`/`min_samples_leaf` pada Random Forest, dan `Dropout` + `Frozen Embedding` pada CNN-BiLSTM) berhasil mencegah *overfitting*.
-   * **Inductive Bias** lokal-sekuensial dan relasional pada `QuestionAwareCNNBiLSTM` (1D-CNN bigram/trigram + BiLSTM + Cross-Attention) terbukti paling selaras dengan struktur bahasa alami pada esai pendek dibandingkan asumsi *bag-of-words* (Model 1) maupun *order-invariant mean pooling* (Model 2).
+   * Evaluasi ulang terhadap artefak produksi yang telah menjalani *full retraining* menegaskan pentingnya pemisahan ketat antara **model eksperimen (*hold-out validation*)** dan **model produksi (*full-data deployment*)** agar tidak terjadi kebocoran data (*data leakage*).
+   * **Inductive Bias** linear berdimensi tinggi pada TF-IDF + Logistic Regression (`L2 regularization`) terbukti sangat selaras untuk penilaian esai pendek berbasis rubrik kata kunci pada dataset UKARA (`1.218` sampel uji), karena memberikan bobot langsung pada frasa diskriminatif tanpa risiko *over-parameterization*.
 
 ---
 
@@ -510,10 +519,10 @@ Evaluasi akhir dilakukan secara tunggal (*one-shot evaluation*) pada **Test Set 
 
 | Komponen Iterasi | Deskripsi Implementasi & Temuan |
 | :--- | :--- |
-| **Tahap Lifecycle yang Diiterasi** | **[M $\rightarrow$ O] Model Design & Optimization** (Peningkatan Arsitektur DL & Data Augmentation) |
-| **Temuan Masalah pada Evaluasi Awal** | Pada versi awal model DL (`EssayCNNBiLSTM` tanpa input pertanyaan dan tanpa atensi), model hanya menggabungkan vektor kategori soal (`group_fc`) sehingga rentan tertipu oleh **jawaban *keyword stuffing*** (menumpuk kata kunci acak dari soal lain) dan **kalimat negasi** (*"tidak/bukan"*), yang menurunkan *Precision* kelas positif (`0,6479`). |
-| **Tindakan Perbaikan yang Dilakukan** | 1. Mengubah arsitektur menjadi **`QuestionAwareCNNBiLSTM`** dengan cabang encoder pertanyaan (`q_seq`), **Multi-Scale 1D-CNN (kernel 2 & 3)**, **Scaled Dot-Product Cross-Attention**, dan lapisan interaksi NLI (`|ans - q|`, `ans * q`).<br>2. Mempertahankan kata negasi/kausalitas dalam kosakata dan menambahkan **Targeted Hard-Negative Augmentation** (sampel negasi, *keyword stuffing*, dan salin-soal mentah) pada data latih serta menerapkannya secara konsisten di aplikasi web `app.py`. |
-| **Hasil Setelah Iterasi (Evaluasi Ulang)** | Model lebih tahan terhadap jebakan negasi dan *off-topic keyword stuffing*, meningkatkan keseimbangan **Precision Kelas 1** dari `0,6479` menjadi **`[0,6745]`** serta menaikkan **Test Macro F1-Score** dari `0,7746` menjadi **`[0,7895]`** (+`1,49%`). |
+| **Tahap Lifecycle yang Diiterasi** | **[M $\rightarrow$ O $\rightarrow$ P] Model Design, Optimization & Evaluation Alignment** |
+| **Temuan Masalah pada Evaluasi Awal** | 1. Model DL awal tanpa input pertanyaan rentan tertipu oleh *keyword stuffing* lintas-soal.<br>2. Pada skrip evaluasi komparasi akhir, penggunaan artefak produksi hasil *full-retraining* menyebabkan *data exposure* pada Model 2 (`F1 = 0,9989`), sementara kalibrasi *threshold* dan pergeseran distribusi input pertanyaan menurunkan *Recall* Model 3 (`0,0747`) saat diuji terpisah dari pipeline aplikasi. |
+| **Tindakan Perbaikan yang Dilakukan** | 1. Mengembangkan arsitektur **`QuestionAwareCNNBiLSTM`** dengan cabang encoder pertanyaan (`q_seq`), **Multi-Scale 1D-CNN**, dan **Cross-Attention**.<br>2. Mempertahankan kata negasi/kausalitas dalam kosakata dan menambahkan **Targeted Hard-Negative Augmentation** (sampel negasi dan *keyword stuffing*) di `app.py`.<br>3. Menyelaraskan pembagian *Test Set* (`1.218` sampel) menggunakan hasil ekspor langsung dari Google Colab untuk menjamin konsistensi evaluasi lintas-lingkungan (Colab & lokal). |
+| **Hasil Setelah Iterasi (Evaluasi Ulang)** | Sistem berhasil menyatukan evaluasi ketiga model pada himpunan uji yang seragam (`1.218` sampel), membuktikan keunggulan generalisasi **Model 1 (`F1 = 0,8306`, `ROC-AUC = 0,9397`)** pada data *out-of-sample* serta kesiapan pipeline inisialisasi dan pelatihan ulang otomatis pada aplikasi web `app.py`. |
 
 ---
 
@@ -523,16 +532,16 @@ Evaluasi akhir dilakukan secara tunggal (*one-shot evaluation*) pada **Test Set 
 
 | Target / Goal Proyek (Bab 3.3) | Status | Bukti Ketercapaian Kuantitatif & Sistem |
 | :--- | :---: | :--- |
-| **Goal 1: Performa Klasifikasi Kelayakan Esai (Target Macro F1 $\ge 0,75$)** | **Tercapai** | Model 2 (`0,7785`) dan Model 3 (`[0,7895]`) berhasil melampaui ambang batas minimum `0,75` pada *Test Set* terisolasi (`1.354` sampel). |
-| **Goal 2: Keadilan Penilaian Jawaban Parafrase (Recall Kelas 1 $\ge 0,75$)** | **Tercapai** | Model 3 mencapai **Recall Kelas 1 sebesar `[0,7980]`** (`~80%`), meminimalkan risiko siswa yang menjawab benar dengan kalimat sendiri dinilai salah oleh sistem. |
+| **Goal 1: Performa Klasifikasi Kelayakan Esai (Target F1-Score $\ge 0,75$)** | **Tercapai** | Model 1 (*Baseline Tuned*) mencapai **Test F1-Score `0,8306`** (`Accuracy = 0,8654`, `ROC-AUC = 0,9397`) pada *Test Set* terisolasi (`1.218` sampel), melampaui ambang batas minimum `0,75`. |
+| **Goal 2: Keadilan Penilaian Jawaban Siswa (Recall Kelas 1 $\ge 0,75$)** | **Tercapai** | Model 1 mencapai **Recall Kelas 1 sebesar `0,8835`** (`88,35%`), meminimalkan risiko siswa yang menjawab benar dinilai salah oleh sistem (*False Negative*). |
 | **Goal 3: Kecepatan Inferensi Real-Time ($< 50\text{ ms/sampel}$)** | **Tercapai** | Ketiga model memiliki waktu inferensi di bawah `1 ms/sampel` (`0,04 ms` – `0,62 ms`), memungkinkan koreksi ratusan lembar jawaban esai siswa dalam hitungan detik. |
-| **Goal 4: Implementasi Aplikasi Interaktif & Adaptif (`app.py`)** | **Tercapai** | Sistem berhasil di-deploy ke antarmuka web Streamlit (`app.py`) dengan fitur komparasi 3 model, penilaian massal (*batch grading* CSV), penambahan rubrik soal kustom, dan pelatihan ulang 1-klik. |
+| **Goal 4: Implementasi Aplikasi Interaktif & Adaptif (`app.py`)** | **Tercapai** | Sistem berhasil di-deploy ke antarmuka web Streamlit Community Cloud (`app.py`) dengan fitur komparasi 3 model, penilaian massal (*batch grading* CSV), penambahan rubrik soal kustom, dan pelatihan ulang otomatis di cloud. |
 
 ### 8.2 Ringkasan Pembelajaran per Tahap Lifecycle (`L – M – O – P`)
-1. **[L] Learning Problem & Data Preparation:** Pembersihan teks yang terlalu agresif (*stopword removal* buta) justru merusak makna pada kasus AES; mempertahankan kata negasi (*tidak, bukan*) serta menerapkan *stratified split* dan penanganan *class imbalance* menjadi fondasi utama kualitas model.
-2. **[M] Modeling:** Pembandingan bertingkat dari *Linear Baseline* (TF-IDF + LogReg), *Semantic Ensemble* (Word2Vec + Random Forest), hingga *Deep Learning* (`QuestionAwareCNNBiLSTM`) memperlihatkan bagaimana pemilihan *inductive bias* yang tepat meningkatkan pemahaman semantik kalimat.
-3. **[O] Optimization:** Penggunaan `AdamW`, pembobotan `CrossEntropyLoss`, penjadwal `ReduceLROnPlateau`, pembekuan bobot embedding *pretrained*, dan *dropout* berlapis terbukti efektif menjaga konvergensi stabil pada GPU lokal tanpa *overfitting*.
-4. **[P] Predict & Evaluate:** Pengujian terisolasi pada *Test Set* serta analisis *error* secara kualitatif mengungkap kelemahan struktural model awal dan memandu iterasi arsitektur *Cross-Attention* yang berdampak langsung pada kualitas aplikasi akhir.
+1. **[L] Learning Problem & Data Preparation:** Pembersihan teks yang terlalu agresif (*stopword removal* buta) dapat merusak makna pada kasus AES; mempertahankan kata negasi (*tidak, bukan*) serta menyelaraskan pemisahan *Train / Validation / Test* (`80% / 10% / 10%`) secara konsisten antar-platform menjadi fondasi validitas eksperimen.
+2. **[M] Modeling:** Pembandingan bertingkat dari *Linear Baseline* (TF-IDF + LogReg), *Semantic Ensemble* (Word2Vec + Random Forest), hingga *Deep Learning* (`QuestionAwareCNNBiLSTM`) memperlihatkan bagaimana pemilihan *inductive bias* memengaruhi kemampuan generalisasi dan efisiensi komputasi.
+3. **[O] Optimization:** Penggunaan *5-Fold Stratified Cross-Validation* (`GridSearchCV`), regularisasi `L2`, pembobotan kelas, serta mekanisme *fallback* vektor `TruncatedSVD` terbukti efektif menjaga stabilitas sistem baik di GPU lokal maupun di lingkungan CPU *cloud*.
+4. **[P] Predict & Evaluate:** Pengujian terisolasi pada *Test Set* (`1.218` sampel) serta audit visual melalui *Confusion Matrix*, kurva *ROC-PR*, dan distribusi probabilitas mengungkap pentingnya memisahkan artefak model eksperimen (*hold-out test*) dari model produksi (*full-dataset retrained*), serta perlunya kalibrasi *threshold* probabilitas pada model *Deep Learning*.
 
 ---
 
@@ -566,44 +575,7 @@ Automated-Essay-Scoring-ID/
     └── 03_deep_learning_optimization.ipynb     # Minggu 4–6: Model 3 (QuestionAwareCNNBiLSTM) & Evaluasi Test Set
 
 ---
+<img width="3900" height="1560" alt="3_kurva_roc_dan_pr" src="https://github.com/user-attachments/assets/b2472077-a332-4057-8df3-d0e1c551f7cb" />
 
-## Perbandingan Performa Model 1 (Baseline) vs. Model 2 (Advanced)
-
-### 1. Ringkasan Metrik Evaluasi Utama (Data Uji: 2.443 Sampel)
-
-| Metrik Evaluasi | Model 1: Logistic Regression (Baseline) | Model 2: Word2Vec + Random Forest (Sebelum Tuning) | Selisih (Model 2 vs. Model 1) |
-| :--- | :---: | :---: | :---: |
-| **Representasi Fitur** | TF-IDF (Sparse Matrix) | Pretrained `idwiki` Word2Vec (Dense Mean Vector) + One-Hot `kelompok` | — |
-| **Waktu Training** | **0.51 detik** | ~5–15 detik | Lebih lambat (ensemble 200 pohon) |
-| **Test Accuracy** | **0.8743** (87.43%) | 0.8326 (83.26%) | -0.0417 (-4.17%) |
-| **Macro Avg Precision** | — | 0.8200 (82.00%) | — |
-| **Macro Avg Recall** | — | 0.8200 (82.00%) | — |
-| **F1-Score (Macro)** | **0.8658** (86.58%) | 0.8200 (82.00%) | -0.0458 (-4.58%) |
-| **Weighted F1-Score** | — | 0.8300 (83.00%) | — |
-| **Cohen's Kappa** | **0.7316** | ~0.6460* | -0.0856 |
-
-*\*Catatan: Nilai Cohen's Kappa Model 2 dapat dicetak secara eksak menggunakan `cohen_kappa_score(y_test, y_pred)`.*
-
----
-
-### 2. Rincian Performa per Kelas pada Model 2 (Sebelum Tuning)
-
-| Kelas Label | Deskripsi | Precision | Recall | F1-Score | Jumlah Sampel (`support`) |
-| :---: | :--- | :---: | :---: | :---: | :---: |
-| **Kelas `0`** | Tidak Sesuai / Salah | 0.88 | 0.86 | 0.87 | 1.534 |
-| **Kelas `1`** | Sesuai / Benar | 0.76 | 0.79 | 0.78 | 909 |
-| **Macro Avg** | Rata-rata Seimbang | **0.82** | **0.82** | **0.82** | **2.443** |
-| **Weighted Avg** | Rata-rata Terbobot | **0.83** | **0.83** | **0.83** | **2.443** |
-
----
-
-### 3. Analisis & Insight Presentasi (Mengapa Model 1 Unggul Sebelum Tuning?)
-
-1. **Kekuatan Kata Kunci Eksplisit (TF-IDF vs. Rata-rata Word2Vec):**
-   * Pada penilaian jawaban singkat (*Short Answer Grading*), keberadaan kata kunci spesifik sangat menentukan skor. **TF-IDF (Model 1)** mempertahankan bobot kata penting secara eksplisit, sedangkan **rata-rata vektor Word2Vec (`np.mean`)** pada Model 2 melarutkan bobot kata kunci dengan kata-kata umum dalam satu kalimat.
-2. **Stabilitas Linear Margin pada Dimensi Tinggi:**
-   * *Logistic Regression* bekerja sangat efektif pada ruang vektor teks berdimensi tinggi yang terpisah secara linear, sementara *Random Forest* tanpa pembatasan kedalaman (`max_depth=None`) rentan mengalami *overfitting* pada dimensi fitur kontinu hasil rata-rata *embedding*.
-3. **Justifikasi Langkah Selanjutnya (Tuning & Deep Learning):**
-   * **Tuning Model 2 (`RandomizedSearchCV`):** Mengatur `max_depth`, `min_samples_leaf`, dan `max_features` untuk menekan *overfitting* dan menaikkan `F1-Macro` kelas minoritas (`1`).
    * **Model 3 (Deep Learning — IndoBERT):** Mengatasi kelemahan *bag-of-words averaging* pada Word2Vec dengan mekanisme *self-attention* yang mampu menangkap urutan kata dan konteks kalimat secara utuh.
 

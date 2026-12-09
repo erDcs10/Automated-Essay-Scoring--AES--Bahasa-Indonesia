@@ -699,9 +699,7 @@ def load_resources():
     # JIKA FILE MODEL BELUM ADA (Misal baru deploy di Streamlit Cloud)
     if not (os.path.exists("esai_w2v_bundle.joblib") and os.path.exists("best_dl_cnn_bilstm.pt")):
         from sklearn.feature_extraction.text import TfidfVectorizer
-        from sklearn.decomposition import TruncatedSVD
-
-        np.save("cloud_vectors.npy", raw_vectors)
+        from sklearn.decomposition import TruncatedSV
         
         # 1. Buat vektor kata ringan pengganti idwiki_word2vec dari dataset.csv
         df_init = pd.read_csv("dataset.csv", sep=None, engine="python").dropna(subset=["teks"])
@@ -710,6 +708,8 @@ def load_resources():
             vec.transform(df_init["teks"].astype(str).str.lower()).T
         ).astype(np.float32)
         
+        np.save("cloud_vectors.npy", raw_vectors)
+
         # 2. Siapkan stopwords & dictionary awal
         sw = set(open("stopword_list.txt").read().splitlines()) if os.path.exists("stopword_list.txt") else set()
         bundle_ml = {

@@ -575,7 +575,6 @@ Automated-Essay-Scoring-ID/
     └── 03_deep_learning_optimization.ipynb     # Minggu 4–6: Model 3 (QuestionAwareCNNBiLSTM) & Evaluasi Test Set
 
 ---
-<img width="3900" height="1560" alt="3_kurva_roc_dan_pr" src="https://github.com/user-attachments/assets/b2472077-a332-4057-8df3-d0e1c551f7cb" />
 
    * **Model 3 (Deep Learning — IndoBERT):** Mengatasi kelemahan *bag-of-words averaging* pada Word2Vec dengan mekanisme *self-attention* yang mampu menangkap urutan kata dan konteks kalimat secara utuh.
 
